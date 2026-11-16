@@ -1367,14 +1367,16 @@ export default function StudentDirectoryTab({
       )}
 
       {/* Edit Student Modal */}
-      <EditStudentModal
-        isOpen={showEditModal}
-        student={selectedStudent}
-        onClose={() => {
-          setShowEditModal(false);
-          setSelectedStudent(null);
-        }}
-      />
+      {showEditModal && selectedStudent && (
+        <EditStudentModal
+          isOpen={showEditModal}
+          student={selectedStudent}
+          onClose={() => {
+            setShowEditModal(false);
+            setSelectedStudent(null);
+          }}
+        />
+      )}
 
 
     </div>

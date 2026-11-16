@@ -85,11 +85,18 @@ export default function EditStudentModal({
   useEffect(() => {
     if (student && isOpen) {
       setExpectedSessionId("");
-      setName(student.name || "");
-      setClassVal(student.class || "");
-      setSection(student.section || "A");
-      setRollNo(student.rollNo || "");
-      setAdmissionNo(student.admissionNo || "");
+      const initialClass = typeof student.class === "object" && student.class !== null
+        ? (student.class.name || "")
+        : (student.class || "");
+      const initialSection = typeof student.class === "object" && student.class !== null
+        ? (student.class.section || student.section || "A")
+        : (student.section || "A");
+
+      setName(String(student.name || ""));
+      setClassVal(String(initialClass || ""));
+      setSection(String(initialSection || "A"));
+      setRollNo(String(student.rollNo || ""));
+      setAdmissionNo(String(student.admissionNo || ""));
       setStatus(student.status || "ACTIVE");
       setGender(student.gender || "");
       setDob(formatCanonicalDOBIso(student.dob));
@@ -136,7 +143,24 @@ export default function EditStudentModal({
           .then((fullData) => {
             if (!isMounted || !fullData || fullData.error) return;
             if (fullData.expectedSessionId) setExpectedSessionId(fullData.expectedSessionId);
-            setClassVal(fullData.class || ""); setSection(fullData.section || "A"); setRollNo(fullData.rollNo || "");
+
+            const rawClass = fullData.class;
+            const classNameStr = typeof rawClass === "object" && rawClass !== null
+              ? (rawClass.name || "")
+              : (typeof rawClass === "string" ? rawClass : (fullData.className || ""));
+            const sectionStr = typeof rawClass === "object" && rawClass !== null
+              ? (rawClass.section || fullData.section || "A")
+              : (fullData.section || "A");
+
+            if (classNameStr) setClassVal(String(classNameStr).trim());
+            if (sectionStr) setSection(String(sectionStr).trim());
+            if (fullData.rollNo !== undefined) setRollNo(String(fullData.rollNo || "").trim());
+            if (fullData.name) setName(String(fullData.name));
+            if (fullData.admissionNo) setAdmissionNo(String(fullData.admissionNo));
+            if (fullData.status) setStatus(String(fullData.status));
+            if (fullData.gender) setGender(String(fullData.gender));
+            if (fullData.fatherName !== undefined) setFatherName(fullData.fatherName || "");
+            if (fullData.fatherMobile !== undefined) setFatherMobile(fullData.fatherMobile || "");
             if (fullData.dob) setDob(formatCanonicalDOBIso(fullData.dob));
             if (fullData.aadhaar !== undefined) setAadhaar(fullData.aadhaar || "");
             if (fullData.disability !== undefined) setDisability(fullData.disability || "No");
@@ -329,12 +353,12 @@ export default function EditStudentModal({
                 </div>
                 <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 font-bold flex-wrap">
                   <span className="bg-indigo-50 text-indigo-700 border border-indigo-100/80 px-2 py-0.5 rounded-md font-extrabold">
-                    Class {classVal || "—"} {section || ""}
+                    Class {typeof classVal === "string" ? (classVal || "—") : ((classVal as any)?.name || "—")} {typeof section === "string" ? section : ""}
                   </span>
                   <span>•</span>
-                  <span>Roll: <strong className="text-slate-800">{rollNo || "Unassigned"}</strong></span>
+                  <span>Roll: <strong className="text-slate-800">{typeof rollNo === "string" ? rollNo : String(rollNo || "Unassigned")}</strong></span>
                   <span>•</span>
-                  <span>Adm: <strong className="text-slate-800">{admissionNo || "—"}</strong></span>
+                  <span>Adm: <strong className="text-slate-800">{typeof admissionNo === "string" ? admissionNo : String(admissionNo || "—")}</strong></span>
                   {student.familyCode && (
                     <>
                       <span>•</span>

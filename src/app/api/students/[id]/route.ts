@@ -297,9 +297,9 @@ export async function GET(
         section: student.class.section,
         classTeacher: student.class.classTeacher ? {
           id: student.class.classTeacher.id,
-          name: student.class.classTeacher.user.name,
-          email: student.class.classTeacher.user.email,
-          phone: student.class.classTeacher.user.phone || "",
+          name: student.class.classTeacher.user?.name || "Unassigned",
+          email: student.class.classTeacher.user?.email || "",
+          phone: student.class.classTeacher.user?.phone || "",
         } : null,
       } : null,
       
@@ -316,7 +316,7 @@ export async function GET(
             id: s.id,
             name: s.name,
             admissionNo: s.admissionNumber,
-            class: `${s.class.name}-${s.class.section}`,
+            class: s.class ? `${s.class.name}-${s.class.section}` : "N/A",
           })),
       } : null,
 
