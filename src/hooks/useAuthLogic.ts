@@ -2,6 +2,16 @@ import { clearMarksheetCache } from "@/lib/cache/marksheetCache";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { MockUser, Role, AuthStage } from "../context/AuthContext";
 
+function clearApiSessionCache() {
+  if (typeof window !== "undefined") {
+    try {
+      Object.keys(sessionStorage).forEach((key) => {
+        if (key.startsWith("__api_cache_")) sessionStorage.removeItem(key);
+      });
+    } catch (e) {}
+  }
+}
+
 export function useAuthLogic(refreshData: (user?: MockUser | null) => Promise<void> | void) {
   const refreshDataRef = useRef(refreshData);
   useEffect(() => {
@@ -190,6 +200,7 @@ export function useAuthLogic(refreshData: (user?: MockUser | null) => Promise<vo
       setUser(data.user);
       setActiveRole(data.user.role);
       setAuthLoading(false);
+      clearApiSessionCache();
       try {
         localStorage.setItem("gng_user", JSON.stringify(data.user));
         localStorage.setItem("gng_active_role", data.user.role);
@@ -204,6 +215,7 @@ export function useAuthLogic(refreshData: (user?: MockUser | null) => Promise<vo
 
   const logout = useCallback(async () => {
     clearMarksheetCache();
+    clearApiSessionCache();
     sessionVersionRef.current++;
     try {
       await fetch("/api/auth/logout", { method: "POST", credentials: "include", cache: "no-store" });
@@ -240,6 +252,7 @@ export function useAuthLogic(refreshData: (user?: MockUser | null) => Promise<vo
         setUser(data.user);
         setActiveRole(role);
         clearMarksheetCache();
+        clearApiSessionCache();
         window.location.reload();
       }
     } catch (err) {

@@ -26,9 +26,14 @@ export async function GET(
         where: { userId: authUser.userId },
         include: { classes: { where: { status: "ACTIVE" }, select: { id: true } } },
       });
-      const studentScope = await db.student.findUnique({
-        where: { id },
-        select: { classId: true },
+      const studentScope = await db.student.findFirst({
+        where: {
+          OR: [
+            { id },
+            { admissionNumber: id },
+          ],
+        },
+        select: { id: true, classId: true },
       });
       const allowedClassIds = new Set(teacherProfile?.classes.map((classRecord) => classRecord.id) ?? []);
       if (!studentScope || !studentScope.classId || !allowedClassIds.has(studentScope.classId)) {
@@ -40,8 +45,13 @@ export async function GET(
     }
 
     // Fetch student with optimized scoped relationships
-    const student = await db.student.findUnique({
-      where: { id },
+    const student = await db.student.findFirst({
+      where: {
+        OR: [
+          { id },
+          { admissionNumber: id },
+        ],
+      },
       select: {
         id: true,
         name: true,

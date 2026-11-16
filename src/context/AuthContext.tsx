@@ -597,9 +597,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   // Database states with instant local cache hydration (0ms UI paint)
-  const [schoolInfo, setSchoolInfo] = useState<MockSchoolInfo>(() =>
-    getLocalCache("gng_cached_schoolInfo", {
+  const [schoolInfo, setSchoolInfo] = useState<MockSchoolInfo>(() => {
+    const defaultSchool: MockSchoolInfo = {
       name: "Loading School Profile...",
+      udiseCode: "09670707502",
       address: "",
       phone: "",
       email: "",
@@ -640,8 +641,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       },
       lockedExams: [],
-    })
-  );
+    };
+    const cached = getLocalCache("gng_cached_schoolInfo", defaultSchool);
+    if (!cached || typeof cached !== "object") return defaultSchool;
+    return {
+      ...defaultSchool,
+      ...cached,
+      udiseCode: cached.udiseCode || "09670707502",
+      exams: Array.isArray(cached.exams) && cached.exams.length > 0 ? cached.exams : defaultSchool.exams,
+      lockedExams: Array.isArray(cached.lockedExams) ? cached.lockedExams : defaultSchool.lockedExams,
+    };
+  });
   const [students, setStudents] = useState<MockStudent[]>(() =>
     getLocalCache("gng_cached_students", [])
   );
@@ -716,9 +726,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       return;
     }
-    const targetKey = '__api_cache_' + urlPrefix;
     Object.keys(sessionStorage).forEach((key) => {
-      if (key.startsWith(targetKey)) sessionStorage.removeItem(key);
+      if (key.startsWith('__api_cache_') && key.includes(urlPrefix)) {
+        sessionStorage.removeItem(key);
+      }
     });
   };
 
@@ -738,9 +749,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     //    be returned to callers instead of a fresh fetch after a mutation.
     const hasSubstantiveData = cacheableRead;
 
-    // 1. Check Session Cache (never serve empty-array state if cached accidentally)
+    // 1. Check Session Cache (never serve empty-array state if cached accidentally, partitioned by role)
+    const roleKey = activeRole || user?.role || "ANON";
+    const cacheKey = `__api_cache_${roleKey}_${url}`;
     if (useCache && typeof window !== 'undefined') {
-      const cacheKey = '__api_cache_' + url;
       const cachedStr = sessionStorage.getItem(cacheKey);
       if (cachedStr) {
         try {
@@ -786,7 +798,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (hasSubstantiveData(data)) {
             try {
               sessionStorage.setItem(
-                '__api_cache_' + url,
+                cacheKey,
                 JSON.stringify({ data, timestamp: Date.now() })
               );
             } catch (e) {}
@@ -887,10 +899,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // ─── Parallel Core Data Hydration (Instant & Progressive) ───
       // 1. Metadata (Instant cached responses)
-      const schoolLoad = apiFetch("/api/school", {}, 10000, true).then((data) => {
+      const schoolLoad = apiFetch("/api/school", { credentials: "include" }, 10000, true).then((data) => {
         if (data) {
-          setSchoolInfo(data);
-          setLocalCache("gng_cached_schoolInfo", data);
+          setSchoolInfo((prev) => ({
+            ...prev,
+            ...data,
+            udiseCode: data.udiseCode || prev.udiseCode || "09670707502",
+            lockedExams: Array.isArray(data.lockedExams) ? data.lockedExams : (prev.lockedExams || []),
+            examConfig: data.examConfig || prev.examConfig,
+            examOpenedOrder: data.examOpenedOrder || prev.examOpenedOrder || [],
+          }));
+          setLocalCache("gng_cached_schoolInfo", {
+            ...data,
+            udiseCode: data.udiseCode || "09670707502",
+          });
         }
       });
       const classesLoad = apiFetch("/api/classes", {}, 10000, true).then((data) => {
@@ -1292,8 +1314,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch("/api/school", { credentials: "include", cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
-        setSchoolInfo(data);
-        setLocalCache("gng_cached_schoolInfo", data);
+        setSchoolInfo((prev) => ({
+          ...prev,
+          ...data,
+          udiseCode: data.udiseCode || prev.udiseCode || "09670707502",
+          lockedExams: Array.isArray(data.lockedExams) ? data.lockedExams : (prev.lockedExams || []),
+          examConfig: data.examConfig || prev.examConfig,
+          examOpenedOrder: data.examOpenedOrder || prev.examOpenedOrder || [],
+        }));
+        setLocalCache("gng_cached_schoolInfo", {
+          ...data,
+          udiseCode: data.udiseCode || "09670707502",
+        });
       }
     } catch (err) {
       console.error("Refresh school failed:", err);
@@ -2151,6 +2183,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await fetch("/api/students", {
         method: "PATCH",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ studentId, action: "updateDetails", data: studentData }),
       });

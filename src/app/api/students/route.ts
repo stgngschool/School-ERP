@@ -592,10 +592,19 @@ export async function PATCH(request: Request) {
     if (action === "updateDetails") {
       assertSessionIntent(data.expectedSessionId, (await getCachedActiveSession())?.id);
       const targetId = Array.isArray(studentId) ? studentId[0] : studentId;
-      const student = await db.student.findUnique({
-        where: { id: targetId },
+      const student = await db.student.findFirst({
+        where: {
+          OR: [
+            { id: targetId },
+            { admissionNumber: targetId },
+          ],
+        },
         include: { parentProfile: { include: { user: true, students: { select: { id: true } } } } }
       });
+
+      if (!student) {
+        return NextResponse.json({ error: "Student not found." }, { status: 404 });
+      }
 
       // Check admissionNumber uniqueness if changed
       if (data.admissionNo && data.admissionNo !== student?.admissionNumber) {
@@ -683,7 +692,7 @@ export async function PATCH(request: Request) {
       await lockSessionWorkflow(tx);
       assertSessionIntent(data.expectedSessionId, (await tx.academicSession.findFirst({ where: { isCurrent: true } }))?.id);
         const updatedStudent = await tx.student.update({
-          where: { id: targetId },
+          where: { id: student.id },
           data: {
             name: data.name,
             classId: newClassId || undefined,
@@ -720,8 +729,8 @@ export async function PATCH(request: Request) {
         const currentSession = await tx.academicSession.findFirst({ where: { isCurrent: true } });
         if (!currentSession) throw new Error("An active academic session is required before editing students.");
         // Update an existing current enrollment only. Never backfill legacy enrollments here.
-        await tx.studentSession.updateMany({ where: { studentId: targetId, sessionId: currentSession.id }, data: { classId: updatedStudent.classId, rollNumber: updatedStudent.rollNumber } });
-        const committedCharges = await tx.ledgerEntry.findMany({ where: { studentId: targetId, sessionId: currentSession.id, entryType: "CHARGE", receiptItems: { some: {} } }, select: { description: true } });
+        await tx.studentSession.updateMany({ where: { studentId: student.id, sessionId: currentSession.id }, data: { classId: updatedStudent.classId, rollNumber: updatedStudent.rollNumber } });
+        const committedCharges = await tx.ledgerEntry.findMany({ where: { studentId: student.id, sessionId: currentSession.id, entryType: "CHARGE", receiptItems: { some: {} } }, select: { description: true } });
         const paidChargeLabels = new Set(committedCharges.map(c => c.description.replace(/^Assigned: /, "").trim().toLowerCase()));
 
         // Only update the shared Parent user and profile if this student is the only child

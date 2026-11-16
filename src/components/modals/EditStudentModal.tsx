@@ -83,7 +83,7 @@ export default function EditStudentModal({
 
   // Sync state whenever selected student changes
   useEffect(() => {
-    if (student) {
+    if (student && isOpen) {
       setExpectedSessionId("");
       setName(student.name || "");
       setClassVal(student.class || "");
@@ -128,11 +128,14 @@ export default function EditStudentModal({
       // record for this single student (~0.5 KB) so all tabs have 100% accurate data.
       let isMounted = true;
       if (student.id) {
-        fetch(`/api/students/${student.id}`)
+        fetch(`/api/students/${encodeURIComponent(student.id)}`, {
+          credentials: "include",
+          cache: "no-store",
+        })
           .then((res) => (res.ok ? res.json() : null))
           .then((fullData) => {
             if (!isMounted || !fullData || fullData.error) return;
-            setExpectedSessionId(fullData.expectedSessionId || "");
+            if (fullData.expectedSessionId) setExpectedSessionId(fullData.expectedSessionId);
             setClassVal(fullData.class || ""); setSection(fullData.section || "A"); setRollNo(fullData.rollNo || "");
             if (fullData.dob) setDob(formatCanonicalDOBIso(fullData.dob));
             if (fullData.aadhaar !== undefined) setAadhaar(fullData.aadhaar || "");
@@ -156,6 +159,18 @@ export default function EditStudentModal({
             if (fullData.busStop !== undefined) setBusStop(fullData.busStop || "");
           })
           .catch((err) => console.warn("[EditStudentModal] Single student profile load notice:", err));
+
+        // Always resolve current active academic session as fallback so saving never gets blocked
+        fetch("/api/sessions", { credentials: "include", cache: "no-store" })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((sessions) => {
+            if (!isMounted || !Array.isArray(sessions)) return;
+            const current = sessions.find((s: any) => s.isCurrent);
+            if (current?.id) {
+              setExpectedSessionId((prev) => prev || current.id);
+            }
+          })
+          .catch(() => {});
       }
 
       return () => {
@@ -191,9 +206,27 @@ export default function EditStudentModal({
     setSaving(true);
 
     try {
-      if (!expectedSessionId) throw new Error("Student profile/session is still loading. Reopen the form if loading failed.");
+      let activeSessionId = expectedSessionId;
+      if (!activeSessionId) {
+        try {
+          const sessionRes = await fetch("/api/sessions", { credentials: "include", cache: "no-store" });
+          if (sessionRes.ok) {
+            const sessions = await sessionRes.json();
+            const current = Array.isArray(sessions) ? sessions.find((s: any) => s.isCurrent) : null;
+            if (current?.id) {
+              activeSessionId = current.id;
+              setExpectedSessionId(current.id);
+            }
+          }
+        } catch {}
+      }
+
+      if (!activeSessionId) {
+        throw new Error("Academic session is still loading. Please check your internet connection or try again.");
+      }
+
       const payload: any = {
-        expectedSessionId,
+        expectedSessionId: activeSessionId,
         name: name.trim(),
         classVal: classVal.trim(),
         section: section.trim(),

@@ -671,7 +671,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
 
             <div className="hidden lg:flex items-center gap-2 bg-indigo-50/70 border border-indigo-100/40 text-indigo-700 py-2 px-3.5 rounded-2xl text-xs font-black shadow-[0_2px_4px_rgba(99,102,241,0.02)]">
               <Building2 className="h-3.5 w-3.5 text-indigo-500" />
-              <span>UDISE: {schoolInfo?.udiseCode || "09300302001"}</span>
+              <span>UDISE: {schoolInfo?.udiseCode || "09670707502"}</span>
             </div>
 
             <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/50 py-1 px-3 rounded-2xl shadow-sm">

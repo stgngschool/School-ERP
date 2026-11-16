@@ -967,6 +967,11 @@ export default function MarksFeedingConsole() {
   const canExport = activeRole === "ADMIN" || activeRole === "ACCOUNTANT" || user?.role === "ADMIN" || user?.role === "ACCOUNTANT";
   const isTeacher = (activeRole === "TEACHER" || user?.role === "TEACHER") && activeRole !== "ADMIN" && activeRole !== "ACCOUNTANT";
 
+  // Hydrate authoritative school config (exam locks & open exam preferences) on mount
+  useEffect(() => {
+    refreshSchool();
+  }, [refreshSchool]);
+
   // ── Compute available classes: Teachers strictly see their assigned class(es); Admin & Accountant see all school classes ──
   const availableClasses = useMemo(() => {
     if (isTeacher) {
@@ -2225,7 +2230,7 @@ export default function MarksFeedingConsole() {
               className="w-full text-[11px] font-extrabold py-2 px-2.5 sm:py-2.5 sm:px-3 border border-slate-200/80 rounded-xl sm:rounded-2xl outline-none bg-slate-50 hover:bg-slate-100/60 focus:bg-white focus:border-indigo-600 text-slate-700 transition-all cursor-pointer shadow-2xs truncate"
             >
               {availableExams.map((ex) => {
-                const isThisLocked = (schoolInfo.lockedExams || []).includes(ex);
+                const isThisLocked = (schoolInfo.lockedExams || []).some((item: string) => item.trim().toLowerCase() === ex.trim().toLowerCase());
                 return (
                   <option key={ex} value={ex}>
                     {ex} {isThisLocked ? "🔒" : ""}

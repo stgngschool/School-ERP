@@ -43,36 +43,28 @@
   ],
   "gallery": [
     {
+      "id": "gal-1793726713613",
+      "title": "Navratri Dandiya Celebration 2026",
+      "category": "CULTURAL",
+      "imageUrl": "https://res.cloudinary.com/ec4srd3k/image/upload/v1793726712/gallery_events/c15mwau7qgls9b9ylpo2.jpg",
+      "description": "Students and teachers dressed in colourful traditional attire enjoying Dandiya Raas and Garba during the Navratri celebration at St. G.N.G. School.",
+      "date": "2026-11-03"
+    },
+    {
+      "id": "gal-1793726565226",
+      "title": "Independence Day Celebration 2025",
+      "category": "EVENTS",
+      "imageUrl": "https://res.cloudinary.com/ec4srd3k/image/upload/v1793726564/gallery_events/qqp3za2qgd0srgyurzee.jpg",
+      "description": "Students and staff gathering in the school courtyard to celebrate Independence Day on 15th August 2025, with children proudly holding the national flag (Tiranga).",
+      "date": "2026-11-03"
+    },
+    {
       "id": "gal-1",
       "date": "2026-01-26",
       "title": "Republic Day Grand Celebration",
       "category": "EVENTS",
-      "imageUrl": "https://images.unsplash.com/photo-1511578314322-379afb476865?q=80&w=1000&auto=format&fit=crop",
+      "imageUrl": "https://res.cloudinary.com/ec4srd3k/image/upload/v1793721510/school_website/zmeh0vyfjha7wt2ifrv0.jpg",
       "description": "Students performing patriotic cultural dances and parade on 26th January."
-    },
-    {
-      "id": "gal-2",
-      "date": "2025-11-14",
-      "title": "Annual Science & Art Exhibition",
-      "category": "ACADEMICS",
-      "imageUrl": "https://images.unsplash.com/photo-1577495508048-b635879837f1?q=80&w=1000&auto=format&fit=crop",
-      "description": "Young innovators showcasing working science models and handcrafted artwork."
-    },
-    {
-      "id": "gal-3",
-      "date": "2025-12-20",
-      "title": "Inter-House Sports Meet & Races",
-      "category": "SPORTS",
-      "imageUrl": "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?q=80&w=1000&auto=format&fit=crop",
-      "description": "Annual athletics meet, 100m sprint, relay race, and medal distribution ceremony."
-    },
-    {
-      "id": "gal-4",
-      "date": "2026-01-26",
-      "title": "Cultural Dance & Drama Festival",
-      "category": "CULTURAL",
-      "imageUrl": "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?q=80&w=1000&auto=format&fit=crop",
-      "description": "Mesmerizing folk and classical dance performances by junior and senior students."
     },
     {
       "id": "gal-5",
@@ -95,7 +87,7 @@
     "name": "Reeta Chaurasia",
     "message": "At St. G.N.G. School, we believe that education is the most powerful weapon which you can use to change the world. For over two decades, our campus has nurtured young minds with moral values and academic excellence.",
     "photoUrl": "https://res.cloudinary.com/ec4srd3k/image/upload/v1789750146/school_website/tij4wheugdaa1xjiqevk.jpg",
-    "designation": "Principal & Educational Director"
+    "designation": "Educational Director"
   },
   "facilities": [
     {

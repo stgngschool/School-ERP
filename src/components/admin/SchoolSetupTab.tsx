@@ -306,7 +306,7 @@ export default function SchoolSetupTab({
   const [schoolGoogleMapsUrl, setSchoolGoogleMapsUrl] = useState(schoolInfo?.googleMapsUrl || "");
   const [schoolYoutubeUrl, setSchoolYoutubeUrl] = useState(schoolInfo?.youtubeUrl || "");
   const [schoolEmail, setSchoolEmail] = useState(schoolInfo?.email || "");
-  const [schoolUdiseCode, setSchoolUdiseCode] = useState(schoolInfo?.udiseCode || "09300302001");
+  const [schoolUdiseCode, setSchoolUdiseCode] = useState(schoolInfo?.udiseCode || "09670707502");
   const [schoolUpiId, setSchoolUpiId] = useState(schoolInfo?.upiId || "");
   const [schoolUpiMerchantName, setSchoolUpiMerchantName] = useState(schoolInfo?.upiMerchantName || "");
   const [schoolUpiAccounts, setSchoolUpiAccounts] = useState<SchoolUpiAccount[]>(() => {
@@ -363,7 +363,7 @@ export default function SchoolSetupTab({
       setSchoolGoogleMapsUrl(schoolInfo.googleMapsUrl || "");
       setSchoolYoutubeUrl(schoolInfo.youtubeUrl || "");
       setSchoolEmail(schoolInfo.email);
-      setSchoolUdiseCode(schoolInfo.udiseCode || "09300302001");
+      setSchoolUdiseCode(schoolInfo.udiseCode || "09670707502");
       setSchoolUpiId(schoolInfo.upiId || "");
       setSchoolUpiMerchantName(schoolInfo.upiMerchantName || "");
       if (schoolInfo.upiAccounts && schoolInfo.upiAccounts.length > 0) {
@@ -879,7 +879,7 @@ export default function SchoolSetupTab({
                   <input
                     type="text"
                     required
-                    placeholder="e.g. 09300302001"
+                    placeholder="e.g. 09670707502"
                     value={schoolUdiseCode}
                     onChange={(e) => setSchoolUdiseCode(e.target.value)}
                     className="w-full text-xs font-bold py-2.5 px-3.5 border border-slate-200 rounded-xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-600 font-mono shadow-2xs"
