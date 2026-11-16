@@ -739,17 +739,20 @@ export async function PATCH(request: Request) {
         // should NOT overwrite the parent account for all other siblings.
         const siblingCount = student?.parentProfile?.students?.length || 0;
         if (student?.parentProfile && siblingCount <= 1) {
+          const parentData: any = {
+            address: data.address || null,
+          };
+          if (student.parentProfile.userId && student.parentProfile.user) {
+            parentData.user = {
+              update: {
+                name: data.fatherName,
+                phone: data.fatherMobile,
+              },
+            };
+          }
           await tx.parentProfile.update({
             where: { id: student.parentProfile.id },
-            data: {
-              address: data.address || null,
-              user: {
-                update: {
-                  name: data.fatherName,
-                  phone: data.fatherMobile,
-                }
-              }
-            }
+            data: parentData,
           });
         }
 
@@ -759,7 +762,7 @@ export async function PATCH(request: Request) {
         if (rteDisabled) {
           const staleRteDiscounts = await tx.ledgerEntry.findMany({
             where: {
-              studentId: targetId,
+              studentId: student.id,
               sessionId: currentSession.id,
               entryType: "DISCOUNT",
               description: { startsWith: "RTE Fee Waiver:" },
@@ -781,7 +784,7 @@ export async function PATCH(request: Request) {
         if (rteJustEnabled) {
           const staleConcessionDiscounts = await tx.ledgerEntry.findMany({
             where: {
-              studentId: targetId,
+              studentId: student.id,
               sessionId: currentSession.id,
               entryType: "DISCOUNT",
               description: { contains: "Concession Waiver" },
@@ -810,7 +813,7 @@ export async function PATCH(request: Request) {
             const stalePrefix = `Concession Waiver (${oldConcession.name}):`;
             const staleDiscounts = await tx.ledgerEntry.findMany({
               where: {
-                studentId: targetId,
+                studentId: student.id,
               sessionId: currentSession.id,
                 entryType: "DISCOUNT",
                 description: { contains: stalePrefix },
@@ -839,7 +842,7 @@ export async function PATCH(request: Request) {
           // Find any existing unpaid transport charge for this student
           const existingTransportCharge = await tx.ledgerEntry.findFirst({
             where: {
-              studentId: targetId,
+              studentId: student.id,
               sessionId: currentSession.id,
               entryType: "CHARGE",
               description: { startsWith: "Transport Fee:" },
@@ -871,7 +874,7 @@ export async function PATCH(request: Request) {
                 // Create a new transport charge
                 await tx.ledgerEntry.create({
                   data: {
-                    studentId: targetId,
+                    studentId: student.id,
               sessionId: currentSession.id,
                     entryType: "CHARGE",
                     description: `Transport Fee: ${newStop.name}`,

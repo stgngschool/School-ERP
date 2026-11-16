@@ -18,9 +18,9 @@ const ROMAN_NUMERALS: Record<string, number> = {
   xii: 12,
 };
 
-export function normalizeClassName(className: string): string {
-  if (!className) return "";
-  let norm = className.trim().replace(/^class\s*/i, "").trim();
+export function normalizeClassName(className: any): string {
+  if (!className && className !== 0) return "";
+  let norm = String(className).trim().replace(/^class\s*/i, "").trim();
 
   // If contains hyphen e.g. "5-A", "Class 10-B", but NOT compound names like "Pre-KG", "Play-Group"
   if (norm.includes("-")) {
@@ -38,12 +38,13 @@ export function normalizeClassName(className: string): string {
   return norm;
 }
 
-export function normalizeSectionName(section?: string, fallbackFromClass?: string): string {
-  if (section && section.trim() !== "") {
-    return section.trim().toUpperCase();
+export function normalizeSectionName(section?: any, fallbackFromClass?: any): string {
+  if (section !== undefined && section !== null && String(section).trim() !== "") {
+    return String(section).trim().toUpperCase();
   }
-  if (fallbackFromClass && fallbackFromClass.includes("-")) {
-    const parts = fallbackFromClass.split("-");
+  const fallbackStr = fallbackFromClass !== undefined && fallbackFromClass !== null ? String(fallbackFromClass) : "";
+  if (fallbackStr && fallbackStr.includes("-")) {
+    const parts = fallbackStr.split("-");
     const lastPart = parts[parts.length - 1].trim();
     if (/^[a-zA-Z]$/i.test(lastPart)) {
       return lastPart.toUpperCase();
@@ -55,9 +56,9 @@ export function normalizeSectionName(section?: string, fallbackFromClass?: strin
 /**
  * Returns a standardized class key, e.g. "5-A", "10-A", "NURSERY-A", "LKG-A", "PRE-KG-A"
  */
-export function getCleanClassKey(clsName: string, secName?: string): string {
-  if (!clsName) return "";
-  const raw = clsName.trim();
+export function getCleanClassKey(clsName: any, secName?: any): string {
+  if (!clsName && clsName !== 0) return "";
+  const raw = String(clsName).trim();
   
   const sec = normalizeSectionName(secName, raw);
   const cName = normalizeClassName(raw);

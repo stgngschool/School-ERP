@@ -183,12 +183,12 @@ export default function EditStudentModal({
 
   // Extract unique sorted list of class names from system classes
   const availableClassNames = Array.from(
-    new Set(classes.map((c) => c.name))
+    new Set((classes || []).map((c) => (c?.name ? String(c.name).trim() : "")).filter(Boolean))
   ).sort((a, b) => {
-    const numA = parseInt(a.replace(/\D/g, ""), 10);
-    const numB = parseInt(b.replace(/\D/g, ""), 10);
+    const numA = parseInt(String(a).replace(/\D/g, ""), 10);
+    const numB = parseInt(String(b).replace(/\D/g, ""), 10);
     if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-    return a.localeCompare(b);
+    return String(a).localeCompare(String(b));
   });
 
   // If currently assigned class name is not in classes, append it
@@ -828,7 +828,7 @@ export default function EditStudentModal({
                     className="w-full text-xs font-bold py-2.5 px-3 border border-slate-200 rounded-xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/10 cursor-pointer"
                   >
                     <option value="">No Concession (Standard Fees)</option>
-                    {concessions.map((c) => (
+                    {(concessions || []).map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} ({c.percentage}% off on {c.feeHeadName})
                       </option>
