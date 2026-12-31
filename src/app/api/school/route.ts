@@ -19,6 +19,20 @@ export const dynamic = "force-dynamic";
 
 const SINGLETON_ID = "singleton";
 
+// Server-only secrets stored in SchoolConfig.data that must never be exposed
+// or overwritten via the general /api/school endpoint.
+const PRIVATE_CONFIG_KEYS = new Set(["googleCredentials"]);
+
+function stripPrivateConfig(data: Record<string, unknown>): Record<string, unknown> {
+  const safe: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (!PRIVATE_CONFIG_KEYS.has(key)) {
+      safe[key] = value;
+    }
+  }
+  return safe;
+}
+
 /** Read the bundled school.json as the initial seed value. */
 function readJsonFallback(): Record<string, unknown> {
   try {
@@ -53,12 +67,13 @@ export async function GET(request: Request) {
       configData = fallback;
     }
 
-    // ── SCH-03: Authenticated users receive full configuration.
+    // ── SCH-03: Authenticated users receive full non-secret configuration.
     // Unauthenticated public requests receive only safe website/contact information.
     // Sensitive payment (upiId, upiMerchantName, late fees), UDISE, and exam split
-    // configs are never exposed publicly.
+    // configs are never exposed publicly. Server-only secrets (e.g. googleCredentials)
+    // are stripped for every role including ADMIN.
     if (authUser) {
-      return NextResponse.json(configData, {
+      return NextResponse.json(stripPrivateConfig(configData), {
         headers: {
           "Cache-Control": "private, no-cache, no-store, must-revalidate",
         },
@@ -122,6 +137,7 @@ export async function POST(request: Request) {
       // Prisma cannot deserialize PostgreSQL void; keep the transaction lock and return text.
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('school-exam-default'))::text`;
       delete body.examOpenedOrder;
+      delete body.googleCredentials;
       if (Array.isArray(body.lockedExams)) {
         if (!body.lockedExams.every((exam: unknown) => typeof exam === "string")) throw new Error("Invalid locked exams");
         const existing = await tx.schoolConfig.findUnique({ where: { id: SINGLETON_ID } });
@@ -142,7 +158,7 @@ export async function POST(request: Request) {
     );
     });
 
-    const mergedData = rows?.[0]?.data || body;
+    const mergedData = stripPrivateConfig((rows?.[0]?.data || body) as Record<string, unknown>);
 
     // ── E-02: Structured Audit Logging
     await db.auditLog.create({

@@ -302,7 +302,7 @@ export async function GET(request: Request) {
       });
 
       let status = "NOT_STARTED";
-      if (enteredCount >= expectedSubjects.length && expectedSubjects.length > 0) {
+      if (missing.length === 0 && expectedSubjects.length > 0) {
         status = "COMPLETED";
       } else if (enteredCount > 0) {
         status = "PARTIAL";

@@ -1,20 +1,19 @@
 import { NextResponse } from "next/server";
 import { getAuthUser } from "@/lib/auth";
-import { 
-  syncStudentsToSheet, 
+import {
+  syncStudentsToSheet,
   syncStudentDirectoryToSheet,
   syncStudentFeeRegisterToSheet,
-  syncLedgerToSheet, 
-  syncMarksToSheet, 
-  syncReceiptsToSheet, 
-  syncAllDataToSheet, 
+  syncLedgerToSheet,
+  syncMarksToSheet,
+  syncReceiptsToSheet,
+  syncAllDataToSheet,
   backupDatabaseToDrive,
-  getConfiguredSpreadsheetId
+  getConfiguredSpreadsheetId,
+  loadGoogleCredentials
 } from "@/lib/google";
-import fs from "fs";
-import path from "path";
-
-const credsPath = path.join(process.cwd(), "src/data/google-credentials.json");
+import db from "@/lib/db";
+import { clearSchoolConfigCache } from "@/lib/cache/schoolConfigCache";
 
 export async function GET(request: Request) {
   const authUser = await getAuthUser(request);
@@ -23,20 +22,9 @@ export async function GET(request: Request) {
   }
 
   try {
-    let clientEmail: string | undefined;
-    if (fs.existsSync(credsPath)) {
-      const data = fs.readFileSync(credsPath, "utf-8");
-      const parsed = JSON.parse(data);
-      clientEmail = parsed.client_email;
-    } else if (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL) {
-      clientEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-    } else if (process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
-      const parsed = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON);
-      clientEmail = parsed.client_email;
-    }
-
-    if (clientEmail) {
-      return NextResponse.json({ hasCredentials: true, clientEmail });
+    const { email } = await loadGoogleCredentials();
+    if (email) {
+      return NextResponse.json({ hasCredentials: true, clientEmail: email });
     }
     return NextResponse.json({ hasCredentials: false });
   } catch (err) {
@@ -73,16 +61,51 @@ export async function POST(request: Request) {
       if (!serviceAccountJson) {
         return NextResponse.json({ error: "Missing serviceAccountJson content" }, { status: 400 });
       }
+      let parsed: Record<string, any>;
       try {
-        const parsed = typeof serviceAccountJson === "string" ? JSON.parse(serviceAccountJson) : serviceAccountJson;
-        if (!parsed.client_email || !parsed.private_key) {
-          return NextResponse.json({ error: "JSON is missing 'client_email' or 'private_key'." }, { status: 400 });
-        }
-        fs.writeFileSync(credsPath, JSON.stringify(parsed, null, 2), "utf-8");
-        return NextResponse.json({ success: true, clientEmail: parsed.client_email });
+        parsed = typeof serviceAccountJson === "string" ? JSON.parse(serviceAccountJson) : serviceAccountJson;
       } catch (err: any) {
         return NextResponse.json({ error: "Invalid JSON format: " + err.message }, { status: 400 });
       }
+      if (!parsed || typeof parsed !== "object" || !parsed.client_email || !parsed.private_key) {
+        return NextResponse.json({ error: "JSON is missing 'client_email' or 'private_key'." }, { status: 400 });
+      }
+
+      // Persist securely in PostgreSQL SchoolConfig (works on Vercel's read-only serverless FS).
+      // Private key is stripped from /api/school responses for all roles.
+      const credsPatch = {
+        googleCredentials: {
+          type: parsed.type || "service_account",
+          project_id: parsed.project_id || "",
+          private_key_id: parsed.private_key_id || "",
+          private_key: parsed.private_key,
+          client_email: parsed.client_email,
+          client_id: parsed.client_id || "",
+        },
+      };
+      await db.$queryRawUnsafe(
+        `INSERT INTO "SchoolConfig" ("id", "data", "updatedAt")
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT ("id")
+         DO UPDATE SET
+           "data" = "SchoolConfig"."data" || EXCLUDED."data",
+           "updatedAt" = NOW()`,
+        "singleton",
+        JSON.stringify(credsPatch)
+      );
+      clearSchoolConfigCache();
+
+      await db.auditLog.create({
+        data: {
+          userId: authUser.userId,
+          action: "GOOGLE_CREDENTIALS_UPDATED",
+          entityType: "SchoolConfig",
+          entityId: "singleton",
+          newValues: JSON.stringify({ clientEmail: parsed.client_email, updatedAt: new Date().toISOString() }),
+        },
+      }).catch((err) => console.error("Audit log error on Google creds:", err));
+
+      return NextResponse.json({ success: true, clientEmail: parsed.client_email });
     }
 
     const cleanSheetId = extractId(spreadsheetId) || (await getConfiguredSpreadsheetId());
@@ -194,7 +217,9 @@ export async function POST(request: Request) {
     } else if (msg.includes("storage quota") || msg.includes("Service Accounts do not have storage quota")) {
       msg = "⚠ Google Quota Constraint: Google Service Accounts cannot upload files directly to personal Gmail Drive folders (0MB quota). For personal Gmail accounts, use 'Sync Students' or 'Sync Financials' (Google Sheets) above, or upload to a Google Workspace Shared Drive folder.";
     } else if (msg.includes("File not found") || msg.includes("permission") || msg.includes("404")) {
-      msg = "⚠ Access Permission Required: Please open your Google Drive folder (or Sheet), click 'Share' button, and add 'school-finance-connector@school-finance-os.iam.gserviceaccount.com' with Editor permission.";
+      const { email } = await loadGoogleCredentials().catch(() => ({ email: undefined }));
+      const shareEmail = email || "your Google Service Account email";
+      msg = `⚠ Access Permission Required: Please open your Google Drive folder (or Sheet), click 'Share' button, and add '${shareEmail}' with Editor permission.`;
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

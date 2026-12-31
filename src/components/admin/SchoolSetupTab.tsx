@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { 
   Building2, Globe, User, Database, Award, Megaphone, RotateCcw, 
   Phone, Mail, Clock, GraduationCap, CheckCircle, PlusCircle, CreditCard, 
@@ -47,27 +47,17 @@ export default function SchoolSetupTab({
   const [googleAutoSync, setGoogleAutoSync] = useState<boolean>(false);
   const [showJsonBox, setShowJsonBox] = useState(false);
   const [googleStatus, setGoogleStatus] = useState<{ type: "success" | "error"; msg: string } | null>(null);
+  const [savingSheetId, setSavingSheetId] = useState(false);
 
-  // ── M-04: Load Google integration state from PostgreSQL schoolInfo with localStorage fallback
+  // Per-section dirty flags prevent unrelated schoolInfo updates (e.g. exam lock toggle)
+  // from wiping unsaved edits in another form section.
+  const sheetIdDirtyRef = useRef(false);
+  const profileDirtyRef = useRef(false);
+  const websiteDirtyRef = useRef(false);
+  const examsDirtyRef = useRef(false);
+
+  // Fetch Google Service Account status once on mount (not on every schoolInfo update).
   useEffect(() => {
-    const dbSheetId = (schoolInfo as any)?.googleSpreadsheetId;
-    const dbFolderId = (schoolInfo as any)?.googleFolderId;
-    if ((schoolInfo as any)?.googleAutoSync !== undefined) {
-      setGoogleAutoSync(!!(schoolInfo as any).googleAutoSync);
-    }
-
-    if (dbSheetId) {
-      setGoogleSpreadsheetId(dbSheetId);
-    } else if (typeof window !== "undefined") {
-      setGoogleSpreadsheetId(localStorage.getItem("g_sheet_id") || "");
-    }
-
-    if (dbFolderId) {
-      setGoogleFolderId(dbFolderId);
-    } else if (typeof window !== "undefined") {
-      setGoogleFolderId(localStorage.getItem("g_drive_folder_id") || "");
-    }
-
     fetch("/api/google")
       .then((res) => res.json())
       .then((data) => {
@@ -76,6 +66,30 @@ export default function SchoolSetupTab({
         }
       })
       .catch(() => {});
+  }, []);
+
+  // ── M-04: Load Google integration state from PostgreSQL schoolInfo with localStorage fallback
+  useEffect(() => {
+    if (!sheetIdDirtyRef.current) {
+      const dbSheetId = (schoolInfo as any)?.googleSpreadsheetId;
+      const dbFolderId = (schoolInfo as any)?.googleFolderId;
+
+      if (dbSheetId !== undefined) {
+        setGoogleSpreadsheetId(dbSheetId || "");
+      } else if (typeof window !== "undefined") {
+        setGoogleSpreadsheetId(localStorage.getItem("g_sheet_id") || "");
+      }
+
+      if (dbFolderId !== undefined) {
+        setGoogleFolderId(dbFolderId || "");
+      } else if (typeof window !== "undefined") {
+        setGoogleFolderId(localStorage.getItem("g_drive_folder_id") || "");
+      }
+    }
+
+    if ((schoolInfo as any)?.googleAutoSync !== undefined) {
+      setGoogleAutoSync(!!(schoolInfo as any).googleAutoSync);
+    }
   }, [schoolInfo]);
 
   const handleSaveGoogleCredentials = async () => {
@@ -105,19 +119,38 @@ export default function SchoolSetupTab({
   };
 
   const handleSpreadsheetIdChange = (val: string) => {
+    sheetIdDirtyRef.current = true;
     setGoogleSpreadsheetId(val);
     if (typeof window !== "undefined") {
       localStorage.setItem("g_sheet_id", val);
     }
-    updateSchoolInfo({ googleSpreadsheetId: val });
+  };
+
+  const handleSaveSpreadsheetId = async () => {
+    const trimmed = googleSpreadsheetId.trim();
+    setSavingSheetId(true);
+    setGoogleStatus(null);
+    try {
+      await updateSchoolInfo({ googleSpreadsheetId: trimmed });
+      setGoogleSpreadsheetId(trimmed);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("g_sheet_id", trimmed);
+      }
+      sheetIdDirtyRef.current = false;
+      setGoogleStatus({ type: "success", msg: trimmed ? "✓ Google Spreadsheet ID saved." : "✓ Google Spreadsheet ID cleared." });
+    } catch (err: any) {
+      setGoogleStatus({ type: "error", msg: err?.message || "Failed to save Spreadsheet ID." });
+    } finally {
+      setSavingSheetId(false);
+    }
   };
 
   const handleFolderIdChange = (val: string) => {
+    sheetIdDirtyRef.current = true;
     setGoogleFolderId(val);
     if (typeof window !== "undefined") {
       localStorage.setItem("g_drive_folder_id", val);
     }
-    updateSchoolInfo({ googleFolderId: val });
   };
 
   const triggerSyncStudents = async () => {
@@ -324,7 +357,11 @@ export default function SchoolSetupTab({
     }
     return [];
   });
-  const [schoolSuccess, setSchoolSuccess] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSuccess, setProfileSuccess] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [savingWebsite, setSavingWebsite] = useState(false);
+  const [websiteSuccess, setWebsiteSuccess] = useState(false);
   const [schoolExams, setSchoolExams] = useState<string[]>([]);
   const [newExamInput, setNewExamInput] = useState("");
   const [savingExams, setSavingExams] = useState(false);
@@ -347,77 +384,90 @@ export default function SchoolSetupTab({
   const [adminProfileError, setAdminProfileError] = useState("");
   const [adminProfileSuccess, setAdminProfileSuccess] = useState("");
 
-  // Sync settings form states when schoolInfo loads
+  // Sync settings form states when schoolInfo loads without overwriting unsaved edits
   useEffect(() => {
     if (schoolInfo && schoolInfo.name !== "Loading School Profile...") {
-      setSchoolName(schoolInfo.name);
-      setSchoolAddress(schoolInfo.address);
-      setSchoolPhone(schoolInfo.phone);
-      setSchoolAlternatePhone(schoolInfo.alternatePhone || "");
-      setSchoolWhatsapp(schoolInfo.whatsappNumber || "");
-      setSchoolTimings(schoolInfo.schoolTimings || "8:00 AM - 1:30 PM (Mon - Sat)");
-      setSchoolAdmissionSession(schoolInfo.admissionSession || "2026-2027");
-      setSchoolAdmissionStatus(schoolInfo.admissionStatus || "OPEN");
-      setSchoolAdmissionClasses(schoolInfo.admissionClasses || "Nursery to 8th");
-      setSchoolMarqueeText(schoolInfo.marqueeText || "Admissions Open for Session 2026-2027 (Nursery to Class 8th) • U.P. Govt. Recognized • UDISE: 09670707502");
-      setSchoolGoogleMapsUrl(schoolInfo.googleMapsUrl || "");
-      setSchoolYoutubeUrl(schoolInfo.youtubeUrl || "");
-      setSchoolEmail(schoolInfo.email);
-      setSchoolUdiseCode(schoolInfo.udiseCode || "09670707502");
-      setSchoolUpiId(schoolInfo.upiId || "");
-      setSchoolUpiMerchantName(schoolInfo.upiMerchantName || "");
-      if (schoolInfo.upiAccounts && schoolInfo.upiAccounts.length > 0) {
-        setSchoolUpiAccounts(schoolInfo.upiAccounts);
-      } else if (schoolInfo.upiId) {
-        setSchoolUpiAccounts([{
-          id: "acc-primary",
-          label: "Primary School A/C",
-          upiId: schoolInfo.upiId,
-          merchantName: schoolInfo.upiMerchantName || schoolInfo.name || "St. GNG School",
-          isDefault: true,
-        }]);
-      } else {
-        setSchoolUpiAccounts([]);
-      }
-      const defaultExams = schoolInfo.exams || ["Unit-1", "Half Yearly", "Unit-2", "Annual"];
-      setSchoolExams(defaultExams);
-      if (defaultExams.length > 0) {
-        setSelectedConfigExam(defaultExams[0]);
-      }
-      setSchoolExamConfig(schoolInfo.examConfig || {
-        "Unit-1": { 
-          "isSplit": true, 
-          "maxMarks": 20,
-          "components": [
-            { "name": "Note Book", "max": 5 },
-            { "name": "Sub. Enrich.", "max": 5 },
-            { "name": "Pr. Act.", "max": 10 }
-          ]
-        },
-        "Unit-2": { 
-          "isSplit": true, 
-          "maxMarks": 20,
-          "components": [
-            { "name": "Note Book", "max": 5 },
-            { "name": "Sub. Enrich.", "max": 5 },
-            { "name": "Pr. Act.", "max": 10 }
-          ]
-        },
-        "Half Yearly": {
-          "isSplit": false,
-          "maxMarks": 80
-        },
-        "Annual": { 
-          "isSplit": false, 
-          "maxMarks": 80
+      if (!profileDirtyRef.current) {
+        setSchoolName(schoolInfo.name);
+        setSchoolAddress(schoolInfo.address);
+        setSchoolUdiseCode(schoolInfo.udiseCode || "09670707502");
+        setSchoolUpiId(schoolInfo.upiId || "");
+        setSchoolUpiMerchantName(schoolInfo.upiMerchantName || "");
+        if (schoolInfo.upiAccounts && schoolInfo.upiAccounts.length > 0) {
+          setSchoolUpiAccounts(schoolInfo.upiAccounts);
+        } else if (schoolInfo.upiId) {
+          setSchoolUpiAccounts([{
+            id: "acc-primary",
+            label: "Primary School A/C",
+            upiId: schoolInfo.upiId,
+            merchantName: schoolInfo.upiMerchantName || schoolInfo.name || "St. GNG School",
+            isDefault: true,
+          }]);
+        } else {
+          setSchoolUpiAccounts([]);
         }
-      });
-      setSchoolEnablePublicResults(schoolInfo.enablePublicResults ?? true);
-      setSchoolAllowedPublicExams(
-        Array.isArray(schoolInfo.allowedPublicExams) && schoolInfo.allowedPublicExams.length > 0
-          ? schoolInfo.allowedPublicExams
-          : ["Unit-1"]
-      );
+      }
+
+      if (!profileDirtyRef.current && !websiteDirtyRef.current) {
+        setSchoolPhone(schoolInfo.phone);
+        setSchoolEmail(schoolInfo.email);
+      }
+
+      if (!websiteDirtyRef.current) {
+        setSchoolAlternatePhone(schoolInfo.alternatePhone || "");
+        setSchoolWhatsapp(schoolInfo.whatsappNumber || "");
+        setSchoolTimings(schoolInfo.schoolTimings || "8:00 AM - 1:30 PM (Mon - Sat)");
+        setSchoolAdmissionSession(schoolInfo.admissionSession || "2026-2027");
+        setSchoolAdmissionStatus(schoolInfo.admissionStatus || "OPEN");
+        setSchoolAdmissionClasses(schoolInfo.admissionClasses || "Nursery to 8th");
+        setSchoolMarqueeText(schoolInfo.marqueeText || "Admissions Open for Session 2026-2027 (Nursery to Class 8th) • U.P. Govt. Recognized • UDISE: 09670707502");
+        setSchoolGoogleMapsUrl(schoolInfo.googleMapsUrl || "");
+        setSchoolYoutubeUrl(schoolInfo.youtubeUrl || "");
+      }
+
+      if (!examsDirtyRef.current) {
+        const defaultExams = schoolInfo.exams || ["Unit-1", "Half Yearly", "Unit-2", "Annual"];
+        setSchoolExams(defaultExams);
+        setSelectedConfigExam((prev) =>
+          prev && defaultExams.includes(prev) ? prev : defaultExams[0] || ""
+        );
+        setSchoolExamConfig(schoolInfo.examConfig || {
+          "Unit-1": { 
+            "isSplit": true, 
+            "maxMarks": 20,
+            "components": [
+              { "name": "Note Book", "max": 5 },
+              { "name": "Sub. Enrich.", "max": 5 },
+              { "name": "Pr. Act.", "max": 10 }
+            ]
+          },
+          "Unit-2": { 
+            "isSplit": true, 
+            "maxMarks": 20,
+            "components": [
+              { "name": "Note Book", "max": 5 },
+              { "name": "Sub. Enrich.", "max": 5 },
+              { "name": "Pr. Act.", "max": 10 }
+            ]
+          },
+          "Half Yearly": {
+            "isSplit": false,
+            "maxMarks": 80
+          },
+          "Annual": { 
+            "isSplit": false, 
+            "maxMarks": 80
+          }
+        });
+        setSchoolEnablePublicResults(schoolInfo.enablePublicResults ?? true);
+        setSchoolAllowedPublicExams(
+          Array.isArray(schoolInfo.allowedPublicExams)
+            ? schoolInfo.allowedPublicExams
+            : ["Unit-1"]
+        );
+      }
+
+      // Lock toggles auto-save immediately, so keep lockedExams in sync with server state.
       setSchoolLockedExams(
         Array.isArray(schoolInfo.lockedExams) ? schoolInfo.lockedExams : []
       );
@@ -436,6 +486,7 @@ export default function SchoolSetupTab({
 
   // Multi-UPI Account Management Handlers
   const handleAddUpiAccount = () => {
+    profileDirtyRef.current = true;
     const newId = `acc-${Date.now()}`;
     const isFirst = schoolUpiAccounts.length === 0;
     setSchoolUpiAccounts([
@@ -451,22 +502,25 @@ export default function SchoolSetupTab({
   };
 
   const handleUpdateUpiAccount = (id: string, updates: Partial<SchoolUpiAccount>) => {
+    profileDirtyRef.current = true;
     setSchoolUpiAccounts((prev) =>
       prev.map((acc) => (acc.id === id ? { ...acc, ...updates } : acc))
     );
   };
 
   const handleDeleteUpiAccount = (id: string) => {
+    profileDirtyRef.current = true;
     setSchoolUpiAccounts((prev) => {
       const remaining = prev.filter((acc) => acc.id !== id);
       if (remaining.length > 0 && !remaining.some((a) => a.isDefault)) {
-        remaining[0].isDefault = true;
+        remaining[0] = { ...remaining[0], isDefault: true };
       }
       return remaining;
     });
   };
 
   const handleSetDefaultUpiAccount = (id: string) => {
+    profileDirtyRef.current = true;
     setSchoolUpiAccounts((prev) =>
       prev.map((acc) => ({
         ...acc,
@@ -475,35 +529,105 @@ export default function SchoolSetupTab({
     );
   };
 
-  const handleUpdateSchool = async (e: React.FormEvent) => {
+  const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    setProfileError("");
+    setProfileSuccess(false);
+
+    const trimmedName = schoolName.trim();
+    const trimmedAddress = schoolAddress.trim();
+    const trimmedPhone = schoolPhone.trim();
+    const trimmedEmail = schoolEmail.trim();
+    const trimmedUdise = schoolUdiseCode.trim();
+
+    if (!trimmedName || !trimmedAddress || !trimmedPhone || !trimmedEmail || !trimmedUdise) {
+      const msg = "Please fill School Name, Address, Phone, Email, and UDISE Code before saving.";
+      setProfileError(msg);
+      showToast("warning", "Required Fields Missing", msg);
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      const msg = "Please enter a valid Accounts Email address.";
+      setProfileError(msg);
+      showToast("warning", "Invalid Email", msg);
+      return;
+    }
+
+    const cleanedUpiAccounts = schoolUpiAccounts.map((acc) => ({
+      ...acc,
+      label: acc.label.trim() || "School UPI A/C",
+      upiId: acc.upiId.trim(),
+      merchantName: acc.merchantName.trim() || trimmedName,
+    }));
+
+    const blankUpi = cleanedUpiAccounts.find((acc) => !acc.upiId);
+    if (blankUpi) {
+      const msg = `UPI ID is empty for "${blankUpi.label}". Please enter a valid UPI ID or remove that account row.`;
+      setProfileError(msg);
+      showToast("warning", "UPI ID Missing", msg);
+      return;
+    }
+
+    setSavingProfile(true);
     try {
+      const defaultAcc = cleanedUpiAccounts.find((a) => a.isDefault) || cleanedUpiAccounts[0];
       await updateSchoolInfo({
-        ...schoolInfo,
-        name: schoolName,
-        address: schoolAddress,
-        phone: schoolPhone,
-        alternatePhone: schoolAlternatePhone,
-        whatsappNumber: schoolWhatsapp,
-        schoolTimings: schoolTimings,
-        admissionSession: schoolAdmissionSession,
-        admissionStatus: schoolAdmissionStatus,
-        admissionClasses: schoolAdmissionClasses,
-        marqueeText: schoolMarqueeText,
-        googleMapsUrl: schoolGoogleMapsUrl,
-        youtubeUrl: schoolYoutubeUrl,
-        email: schoolEmail,
-        udiseCode: schoolUdiseCode,
-        upiId: (schoolUpiAccounts.find((a) => a.isDefault) || schoolUpiAccounts[0])?.upiId || schoolUpiId,
-        upiMerchantName: (schoolUpiAccounts.find((a) => a.isDefault) || schoolUpiAccounts[0])?.merchantName || schoolUpiMerchantName,
-        upiAccounts: schoolUpiAccounts,
+        name: trimmedName,
+        address: trimmedAddress,
+        phone: trimmedPhone,
+        email: trimmedEmail,
+        udiseCode: trimmedUdise,
+        upiId: defaultAcc?.upiId || "",
+        upiMerchantName: defaultAcc?.merchantName || "",
+        upiAccounts: cleanedUpiAccounts,
       });
-      showToast("success", "Settings Saved", "School configuration and website details updated successfully.");
-      setSchoolSuccess(true);
-      setTimeout(() => setSchoolSuccess(false), 3000);
+      setSchoolName(trimmedName);
+      setSchoolAddress(trimmedAddress);
+      setSchoolPhone(trimmedPhone);
+      setSchoolEmail(trimmedEmail);
+      setSchoolUdiseCode(trimmedUdise);
+      setSchoolUpiAccounts(cleanedUpiAccounts);
+      profileDirtyRef.current = false;
+      showToast("success", "Settings Saved", "Institutional profile and UPI settings updated successfully.");
+      setProfileSuccess(true);
+      setTimeout(() => setProfileSuccess(false), 3000);
     } catch (err: any) {
       console.error(err);
-      showToast("error", "Save Failed", err?.message || "Failed to update school settings.");
+      const msg = err?.message || "Failed to update institutional settings.";
+      setProfileError(msg);
+      showToast("error", "Save Failed", msg);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleUpdateWebsite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWebsiteSuccess(false);
+    setSavingWebsite(true);
+    try {
+      await updateSchoolInfo({
+        phone: schoolPhone.trim(),
+        email: schoolEmail.trim(),
+        whatsappNumber: schoolWhatsapp.trim(),
+        schoolTimings: schoolTimings.trim(),
+        admissionSession: schoolAdmissionSession.trim(),
+        admissionStatus: schoolAdmissionStatus,
+        admissionClasses: schoolAdmissionClasses.trim(),
+        marqueeText: schoolMarqueeText,
+        googleMapsUrl: schoolGoogleMapsUrl.trim(),
+        youtubeUrl: schoolYoutubeUrl.trim(),
+      });
+      websiteDirtyRef.current = false;
+      showToast("success", "Settings Saved", "Website content and contact details updated successfully.");
+      setWebsiteSuccess(true);
+      setTimeout(() => setWebsiteSuccess(false), 3000);
+    } catch (err: any) {
+      console.error(err);
+      showToast("error", "Save Failed", err?.message || "Failed to update website settings.");
+    } finally {
+      setSavingWebsite(false);
     }
   };
 
@@ -551,7 +675,7 @@ export default function SchoolSetupTab({
               </p>
             </div>
 
-            <form onSubmit={handleUpdateSchool} className="space-y-5">
+            <form onSubmit={handleUpdateWebsite} className="space-y-5">
               {/* 1. Dedicated Box for Top Announcement / Notice */}
               <div className="p-4 sm:p-5 bg-amber-50/40 border border-amber-200/80 rounded-2xl space-y-3.5 shadow-2xs">
                 <div className="flex items-center justify-between flex-wrap gap-2">
@@ -596,7 +720,7 @@ export default function SchoolSetupTab({
                   <textarea
                     rows={3}
                     value={schoolMarqueeText}
-                    onChange={(e) => setSchoolMarqueeText(e.target.value)}
+                    onChange={(e) => { websiteDirtyRef.current = true; setSchoolMarqueeText(e.target.value); }}
                     placeholder="e.g. Admissions Open for Session 2026-2027 (Nursery to Class 8th) • U.P. Govt. Recognized • UDISE: 09670707502"
                     className="w-full text-xs font-bold py-2.5 px-3 border border-slate-300 rounded-xl outline-none bg-white focus:border-indigo-600 resize-none shadow-2xs leading-relaxed"
                   />
@@ -606,11 +730,12 @@ export default function SchoolSetupTab({
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        websiteDirtyRef.current = true;
                         setSchoolMarqueeText(
                           "Admissions Open for Session 2026-2027 (Nursery to Class 8th) • U.P. Govt. Recognized • UDISE: 09670707502"
-                        )
-                      }
+                        );
+                      }}
                       className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 hover:underline cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -644,7 +769,7 @@ export default function SchoolSetupTab({
                     <input
                       type="text"
                       value={schoolPhone}
-                      onChange={(e) => setSchoolPhone(e.target.value)}
+                      onChange={(e) => { websiteDirtyRef.current = true; setSchoolPhone(e.target.value); }}
                       placeholder="9452824318"
                       className="w-full text-xs font-bold py-2 px-3 border border-slate-200 rounded-lg outline-none bg-slate-50 focus:bg-white focus:border-indigo-600"
                     />
@@ -662,7 +787,7 @@ export default function SchoolSetupTab({
                     <input
                       type="email"
                       value={schoolEmail}
-                      onChange={(e) => setSchoolEmail(e.target.value)}
+                      onChange={(e) => { websiteDirtyRef.current = true; setSchoolEmail(e.target.value); }}
                       placeholder="stgng2005@gmail.com"
                       className="w-full text-xs font-bold py-2 px-3 border border-slate-200 rounded-lg outline-none bg-slate-50 focus:bg-white focus:border-indigo-600"
                     />
@@ -680,7 +805,7 @@ export default function SchoolSetupTab({
                     <input
                       type="text"
                       value={schoolTimings}
-                      onChange={(e) => setSchoolTimings(e.target.value)}
+                      onChange={(e) => { websiteDirtyRef.current = true; setSchoolTimings(e.target.value); }}
                       placeholder="8:00 AM - 1:30 PM"
                       className="w-full text-xs font-bold py-2 px-3 border border-slate-200 rounded-lg outline-none bg-slate-50 focus:bg-white focus:border-indigo-600"
                     />
@@ -698,7 +823,7 @@ export default function SchoolSetupTab({
                     <input
                       type="text"
                       value={schoolWhatsapp}
-                      onChange={(e) => setSchoolWhatsapp(e.target.value)}
+                      onChange={(e) => { websiteDirtyRef.current = true; setSchoolWhatsapp(e.target.value); }}
                       placeholder="9452824318"
                       className="w-full text-xs font-bold py-2 px-3 border border-slate-200 rounded-lg outline-none bg-slate-50 focus:bg-white focus:border-indigo-600"
                     />
@@ -726,7 +851,7 @@ export default function SchoolSetupTab({
                     <input
                       type="text"
                       value={schoolAdmissionSession}
-                      onChange={(e) => setSchoolAdmissionSession(e.target.value)}
+                      onChange={(e) => { websiteDirtyRef.current = true; setSchoolAdmissionSession(e.target.value); }}
                       placeholder="2026-2027"
                       className="w-full text-xs font-bold py-2.5 px-3 border border-slate-200 rounded-xl outline-none bg-white focus:border-indigo-600 shadow-2xs"
                     />
@@ -738,7 +863,7 @@ export default function SchoolSetupTab({
                     </label>
                     <select
                       value={schoolAdmissionStatus}
-                      onChange={(e) => setSchoolAdmissionStatus(e.target.value)}
+                      onChange={(e) => { websiteDirtyRef.current = true; setSchoolAdmissionStatus(e.target.value); }}
                       className="w-full text-xs font-bold py-2.5 px-2.5 border border-slate-200 rounded-xl outline-none bg-white focus:border-indigo-600 cursor-pointer shadow-2xs"
                     >
                       <option value="OPEN">Admissions Open</option>
@@ -754,7 +879,7 @@ export default function SchoolSetupTab({
                     <input
                       type="text"
                       value={schoolAdmissionClasses}
-                      onChange={(e) => setSchoolAdmissionClasses(e.target.value)}
+                      onChange={(e) => { websiteDirtyRef.current = true; setSchoolAdmissionClasses(e.target.value); }}
                       placeholder="Nursery to 8th"
                       className="w-full text-xs font-bold py-2.5 px-3 border border-slate-200 rounded-xl outline-none bg-white focus:border-indigo-600 shadow-2xs"
                     />
@@ -779,7 +904,7 @@ export default function SchoolSetupTab({
                     <input
                       type="url"
                       value={schoolGoogleMapsUrl}
-                      onChange={(e) => setSchoolGoogleMapsUrl(e.target.value)}
+                      onChange={(e) => { websiteDirtyRef.current = true; setSchoolGoogleMapsUrl(e.target.value); }}
                       placeholder="https://maps.google.com/..."
                       className="w-full text-xs font-semibold py-2 px-3 border border-slate-200 rounded-xl outline-none bg-white focus:border-indigo-600 shadow-2xs"
                     />
@@ -792,7 +917,7 @@ export default function SchoolSetupTab({
                     <input
                       type="url"
                       value={schoolYoutubeUrl}
-                      onChange={(e) => setSchoolYoutubeUrl(e.target.value)}
+                      onChange={(e) => { websiteDirtyRef.current = true; setSchoolYoutubeUrl(e.target.value); }}
                       placeholder="https://www.youtube.com/@stgngschool"
                       className="w-full text-xs font-semibold py-2 px-3 border border-slate-200 rounded-xl outline-none bg-white focus:border-indigo-600 shadow-2xs"
                     />
@@ -804,12 +929,22 @@ export default function SchoolSetupTab({
               <div className="pt-2 flex items-center justify-between gap-3">
                 <button
                   type="submit"
-                  className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white text-xs font-black rounded-xl transition-all cursor-pointer shadow-md flex items-center gap-2"
+                  disabled={savingWebsite}
+                  className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.99] text-white text-xs font-black rounded-xl transition-all cursor-pointer shadow-md flex items-center gap-2"
                 >
-                  <CheckCircle className="w-4 h-4" />
-                  <span>Save Website & Top Bar Settings</span>
+                  {savingWebsite ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Saving Settings...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="w-4 h-4" />
+                      <span>Save Website & Top Bar Settings</span>
+                    </>
+                  )}
                 </button>
-                {schoolSuccess && (
+                {websiteSuccess && (
                   <span className="text-xs font-bold text-emerald-600 flex items-center gap-1.5 animate-fade-in">
                     <CheckCircle className="w-4 h-4 text-emerald-600" />
                     Saved successfully!
@@ -830,14 +965,14 @@ export default function SchoolSetupTab({
               </p>
             </div>
 
-            <form onSubmit={handleUpdateSchool} className="space-y-4">
+            <form onSubmit={handleUpdateProfile} noValidate className="space-y-4">
               <div>
                 <label className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-1">School Name</label>
                 <input
                   type="text"
                   required
                   value={schoolName}
-                  onChange={(e) => setSchoolName(e.target.value)}
+                  onChange={(e) => { profileDirtyRef.current = true; setSchoolName(e.target.value); }}
                   className="w-full text-xs font-bold py-2.5 px-3.5 border border-slate-200 rounded-xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-600 shadow-2xs"
                 />
               </div>
@@ -848,7 +983,7 @@ export default function SchoolSetupTab({
                   type="text"
                   required
                   value={schoolAddress}
-                  onChange={(e) => setSchoolAddress(e.target.value)}
+                  onChange={(e) => { profileDirtyRef.current = true; setSchoolAddress(e.target.value); }}
                   className="w-full text-xs font-bold py-2.5 px-3.5 border border-slate-200 rounded-xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-600 shadow-2xs"
                 />
               </div>
@@ -860,7 +995,7 @@ export default function SchoolSetupTab({
                     type="text"
                     required
                     value={schoolPhone}
-                    onChange={(e) => setSchoolPhone(e.target.value)}
+                    onChange={(e) => { profileDirtyRef.current = true; setSchoolPhone(e.target.value); }}
                     className="w-full text-xs font-bold py-2.5 px-3.5 border border-slate-200 rounded-xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-600 shadow-2xs"
                   />
                 </div>
@@ -870,7 +1005,7 @@ export default function SchoolSetupTab({
                     type="email"
                     required
                     value={schoolEmail}
-                    onChange={(e) => setSchoolEmail(e.target.value)}
+                    onChange={(e) => { profileDirtyRef.current = true; setSchoolEmail(e.target.value); }}
                     className="w-full text-xs font-bold py-2.5 px-3.5 border border-slate-200 rounded-xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-600 shadow-2xs"
                   />
                 </div>
@@ -881,7 +1016,7 @@ export default function SchoolSetupTab({
                     required
                     placeholder="e.g. 09670707502"
                     value={schoolUdiseCode}
-                    onChange={(e) => setSchoolUdiseCode(e.target.value)}
+                    onChange={(e) => { profileDirtyRef.current = true; setSchoolUdiseCode(e.target.value); }}
                     className="w-full text-xs font-bold py-2.5 px-3.5 border border-slate-200 rounded-xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-600 font-mono shadow-2xs"
                   />
                 </div>
@@ -1002,9 +1137,38 @@ export default function SchoolSetupTab({
                 )}
               </div>
 
-              <button type="submit" className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold transition-all shadow-md shadow-indigo-500/25 active:scale-98 cursor-pointer mt-2">
-                Save Institutional Settings
-              </button>
+              {profileError && (
+                <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+                  <span>{profileError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 mt-2">
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="w-full sm:flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-extrabold transition-all shadow-md shadow-indigo-500/25 active:scale-98 cursor-pointer flex items-center justify-center gap-2"
+                >
+                  {savingProfile ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Saving Institutional Settings...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="w-4 h-4" />
+                      <span>Save Institutional Settings</span>
+                    </>
+                  )}
+                </button>
+                {profileSuccess && (
+                  <span className="text-xs font-bold text-emerald-600 flex items-center justify-center gap-1.5 animate-fade-in shrink-0">
+                    <CheckCircle className="w-4 h-4 text-emerald-600" />
+                    Saved successfully!
+                  </span>
+                )}
+              </div>
             </form>
           </div>
         )}
@@ -1225,15 +1389,26 @@ export default function SchoolSetupTab({
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Google Spreadsheet ID (from URL)</span>
                 </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 1PChbL59jTTj8w9kKMer7Esg4kClZrurJFiMi2jchxak"
-                  value={googleSpreadsheetId}
-                  onChange={(e) => handleSpreadsheetIdChange(e.target.value)}
-                  className="w-full text-xs font-mono font-bold py-2.5 px-3 border border-slate-200 rounded-lg outline-none bg-slate-50 focus:bg-white focus:border-emerald-600"
-                />
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    placeholder="e.g. 1PChbL59jTTj8w9kKMer7Esg4kClZrurJFiMi2jchxak"
+                    value={googleSpreadsheetId}
+                    onChange={(e) => handleSpreadsheetIdChange(e.target.value)}
+                    className="flex-1 text-xs font-mono font-bold py-2.5 px-3 border border-slate-200 rounded-lg outline-none bg-slate-50 focus:bg-white focus:border-emerald-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveSpreadsheetId}
+                    disabled={savingSheetId}
+                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-black uppercase tracking-wider shrink-0 flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95 shadow-2xs"
+                  >
+                    {savingSheetId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
+                    <span>Save ID</span>
+                  </button>
+                </div>
                 <p className="text-[9.5px] text-slate-400 font-medium">
-                  Share your Google Sheet with: <code className="text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold select-all">{savedClientEmail || "school-finance-connector@school-finance-os.iam.gserviceaccount.com"}</code> (Editor role).
+                  Share your Google Sheet with: <code className="text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded font-mono text-[9px] font-bold select-all">{savedClientEmail || "your Google Service Account email"}</code> (Editor role).
                 </p>
               </div>
 
@@ -1335,6 +1510,7 @@ export default function SchoolSetupTab({
                         e.preventDefault();
                         const trimmed = newExamInput.trim();
                         if (trimmed && !schoolExams.includes(trimmed)) {
+                          examsDirtyRef.current = true;
                           setSchoolExams((prev) => [...prev, trimmed]);
                           setSchoolExamConfig((prev: any) => ({
                             ...prev,
@@ -1353,6 +1529,7 @@ export default function SchoolSetupTab({
                     onClick={() => {
                       const trimmed = newExamInput.trim();
                       if (trimmed && !schoolExams.includes(trimmed)) {
+                        examsDirtyRef.current = true;
                         setSchoolExams((prev) => [...prev, trimmed]);
                         setSchoolExamConfig((prev: any) => ({
                           ...prev,
@@ -1452,6 +1629,7 @@ export default function SchoolSetupTab({
                             id="isSplitCheckbox"
                             checked={config.isSplit}
                             onChange={(e) => {
+                              examsDirtyRef.current = true;
                               setSchoolExamConfig((prev: any) => ({
                                 ...prev,
                                 [selectedConfigExam]: {
@@ -1479,6 +1657,7 @@ export default function SchoolSetupTab({
                               value={config.maxMarks}
                               onChange={(e) => {
                                 const val = parseFloat(e.target.value) || 0;
+                                examsDirtyRef.current = true;
                                 setSchoolExamConfig((prev: any) => ({
                                   ...prev,
                                   [selectedConfigExam]: { ...config, maxMarks: val }
@@ -1561,6 +1740,7 @@ export default function SchoolSetupTab({
                                       const name = newCompName.trim();
                                       const maxVal = parseFloat(newCompMax) || 0;
                                       if (name && maxVal > 0) {
+                                        examsDirtyRef.current = true;
                                         setSchoolExamConfig((prev: any) => {
                                           const current = prev[selectedConfigExam] || { components: [] };
                                           const comps = [...(current.components || []), { name, max: maxVal }];
@@ -1616,12 +1796,14 @@ export default function SchoolSetupTab({
                         <button
                           type="button"
                           onClick={async () => {
+                            const prevLocked = schoolLockedExams;
                             setSchoolLockedExams([...schoolExams]);
                             try {
                               await updateSchoolInfo({ lockedExams: [...schoolExams] });
                               showToast("info", "All Exams Locked", "All exams have been frozen from teacher marks entry.");
                             } catch (err) {
                               console.error("Lock all err:", err);
+                              setSchoolLockedExams(prevLocked);
                               showToast("error", "Action Failed", "Could not lock all exams. Please retry.");
                             }
                           }}
@@ -1633,12 +1815,14 @@ export default function SchoolSetupTab({
                         <button
                           type="button"
                           onClick={async () => {
+                            const prevLocked = schoolLockedExams;
                             setSchoolLockedExams([]);
                             try {
                               await updateSchoolInfo({ lockedExams: [] });
                               showToast("success", "All Exams Unlocked", "All exams are now open for teacher marks entry.");
                             } catch (err) {
                               console.error("Unlock all err:", err);
+                              setSchoolLockedExams(prevLocked);
                               showToast("error", "Action Failed", "Could not unlock exams. Please retry.");
                             }
                           }}
@@ -1706,6 +1890,7 @@ export default function SchoolSetupTab({
                                     checked={isLocked}
                                     onChange={async (e) => {
                                       const checked = e.target.checked;
+                                      const prevLocked = schoolLockedExams;
                                       const updated = checked
                                         ? [...schoolLockedExams.filter((ex) => ex.trim().toLowerCase() !== exam.trim().toLowerCase()), exam]
                                         : schoolLockedExams.filter(
@@ -1721,6 +1906,7 @@ export default function SchoolSetupTab({
                                         }
                                       } catch (err) {
                                         console.error("Auto lock err:", err);
+                                        setSchoolLockedExams(prevLocked);
                                         showToast("error", "Update Failed", "Could not update exam lock state.");
                                       }
                                     }}
@@ -1764,7 +1950,7 @@ export default function SchoolSetupTab({
                           <input
                             type="checkbox"
                             checked={schoolEnablePublicResults}
-                            onChange={(e) => setSchoolEnablePublicResults(e.target.checked)}
+                            onChange={(e) => { examsDirtyRef.current = true; setSchoolEnablePublicResults(e.target.checked); }}
                             className="sr-only peer"
                           />
                           <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
@@ -1791,6 +1977,7 @@ export default function SchoolSetupTab({
                               key={exam}
                               type="button"
                               onClick={() => {
+                                examsDirtyRef.current = true;
                                 if (isPublished) {
                                   setSchoolAllowedPublicExams((prev) => prev.filter((e) => e !== exam));
                                 } else {
@@ -1837,13 +2024,12 @@ export default function SchoolSetupTab({
                     setSavingExams(true);
                     try {
                       await updateSchoolInfo({
-                        ...schoolInfo,
                         exams: schoolExams,
                         examConfig: schoolExamConfig,
                         enablePublicResults: schoolEnablePublicResults,
                         allowedPublicExams: schoolAllowedPublicExams,
-                        lockedExams: schoolLockedExams,
                       });
+                      examsDirtyRef.current = false;
                       showToast(
                         "success",
                         "Exam & Lock Settings Saved",
@@ -1936,6 +2122,7 @@ export default function SchoolSetupTab({
                       onClick={() => {
                         if (confirmDeleteInput.trim().toUpperCase() !== "CONFIRM" || !examToDelete) return;
                         const toDelete = examToDelete;
+                        examsDirtyRef.current = true;
                         setSchoolExams((prev) => prev.filter((e) => e !== toDelete));
                         setSchoolExamConfig((prev: any) => {
                           const next = { ...prev };
@@ -1992,6 +2179,7 @@ export default function SchoolSetupTab({
                       type="button"
                       onClick={() => {
                         const { exam, idx } = compToDelete;
+                        examsDirtyRef.current = true;
                         setSchoolExamConfig((prev: any) => {
                           const current = prev[exam] || { components: [] };
                           const comps = (current.components || []).filter((_: any, i: number) => i !== idx);

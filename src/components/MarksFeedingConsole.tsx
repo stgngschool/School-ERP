@@ -49,6 +49,15 @@ const DEFAULT_EXAM_CONFIG: Record<string, { isSplit: boolean; maxMarks: number; 
       { name: "Pr. Act.", max: 10 },
     ],
   },
+  "Unit-2": {
+    isSplit: true,
+    maxMarks: 20,
+    components: [
+      { name: "Note Book", max: 5 },
+      { name: "Sub. Enrich.", max: 5 },
+      { name: "Pr. Act.", max: 10 },
+    ],
+  },
   "Half Yearly": {
     isSplit: true,
     maxMarks: 80,
@@ -1176,8 +1185,8 @@ export default function MarksFeedingConsole() {
       }
 
       if (sortBy === "status") {
-        const hasMarkA = !!(marksRoster[a.id]?.marksObtained || marksRoster[a.id]?.isAbsent);
-        const hasMarkB = !!(marksRoster[b.id]?.marksObtained || marksRoster[b.id]?.isAbsent);
+        const hasMarkA = hasMarksDraftValues(marksRoster[a.id] || EMPTY_ENTRY);
+        const hasMarkB = hasMarksDraftValues(marksRoster[b.id] || EMPTY_ENTRY);
         if (hasMarkA === hasMarkB) {
           const rawA = a.rollNo !== undefined && a.rollNo !== null ? a.rollNo.toString().trim() : "";
           const rawB = b.rollNo !== undefined && b.rollNo !== null ? b.rollNo.toString().trim() : "";
@@ -1446,12 +1455,16 @@ export default function MarksFeedingConsole() {
     const draftKey = `draft_marks_${selectedClass}_${selectedExam}_${selectedSubject}`;
     
     // Check if there are any entered marks that are NOT yet saved to server
-    const hasUnsavedEntered = Object.entries(marksRoster).some(([studentId, m]) => {
-      const hasValue = hasMarksDraftValues(m);
-      return hasValue && !savedMap[studentId];
+    // Persist ONLY unsaved student entries so stale saved rows in localStorage
+    // never overwrite newer DB edits made by another staff member on reload.
+    const unsavedDraft: Record<string, StudentEntry> = {};
+    Object.entries(marksRoster).forEach(([studentId, m]) => {
+      if (hasMarksDraftValues(m) && !savedMap[studentId]) {
+        unsavedDraft[studentId] = m;
+      }
     });
 
-    if (!hasUnsavedEntered) {
+    if (Object.keys(unsavedDraft).length === 0) {
       try {
         localStorage.removeItem(draftKey);
       } catch (e) {}
@@ -1461,7 +1474,7 @@ export default function MarksFeedingConsole() {
     // Debounce draft write so typing remains ultra-smooth at 60 FPS on low-spec phones
     const timer = setTimeout(() => {
       try {
-        localStorage.setItem(draftKey, JSON.stringify(marksRoster));
+        localStorage.setItem(draftKey, JSON.stringify(unsavedDraft));
       } catch (e) {
         // ignore
       }
@@ -1471,7 +1484,7 @@ export default function MarksFeedingConsole() {
       clearTimeout(timer);
       // Keep the last keystrokes with their original class/exam/subject on a quick switch.
       if (currentScopeRef.current !== scopeKey) {
-        try { localStorage.setItem(draftKey, JSON.stringify(marksRoster)); } catch {}
+        try { localStorage.setItem(draftKey, JSON.stringify(unsavedDraft)); } catch {}
       }
     };
   }, [marksRoster, savedMap, selectedClass, selectedExam, selectedSubject, marksUnavailable, scopeKey]);
@@ -1498,6 +1511,7 @@ export default function MarksFeedingConsole() {
     firstErrorStudentId,
   } = useMemo(() => {
     let count = 0;
+    let scoredCount = 0;
     let totalScore = 0;
     let maxScore = 0;
     let topName = "--";
@@ -1508,6 +1522,11 @@ export default function MarksFeedingConsole() {
     classStudents.forEach((std) => {
       const entry = marksRoster[std.id];
       if (!entry) return;
+
+      if (entry.isAbsent) {
+        count++;
+        return;
+      }
 
       let stdTotal = 0;
       let hasVal = false;
@@ -1549,6 +1568,7 @@ export default function MarksFeedingConsole() {
 
       if (hasVal) {
         count++;
+        scoredCount++;
         totalScore += stdTotal;
         if (stdTotal > maxScore) {
           maxScore = stdTotal;
@@ -1559,8 +1579,8 @@ export default function MarksFeedingConsole() {
       }
     });
 
-    const avg = count > 0 ? (totalScore / count).toFixed(1) : "0.0";
-    const passPct = count > 0 ? Math.round((passed / count) * 100) : 0;
+    const avg = scoredCount > 0 ? (totalScore / scoredCount).toFixed(1) : "0.0";
+    const passPct = scoredCount > 0 ? Math.round((passed / scoredCount) * 100) : 0;
 
     return {
       enteredCount: count,

@@ -45,31 +45,63 @@ import path from "path";
 
 const credsPath = path.join(process.cwd(), "src/data/google-credentials.json");
 
-// Authenticate with Google APIs using Service Account JSON credentials
-function getGoogleAuth(scopes: string[]) {
-  let email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-  let privateKeyRaw = process.env.GOOGLE_PRIVATE_KEY;
+// Resolve Google Service Account credentials:
+// 1. PostgreSQL SchoolConfig.data.googleCredentials (works on Vercel / serverless)
+// 2. Local src/data/google-credentials.json fallback (dev / legacy setups)
+// 3. Environment variables (GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_PRIVATE_KEY or GOOGLE_SERVICE_ACCOUNT_JSON)
+export async function loadGoogleCredentials(): Promise<{ email?: string; privateKeyRaw?: string }> {
+  let email: string | undefined;
+  let privateKeyRaw: string | undefined;
 
-  // 1. Check local saved credentials file first if present
+  // 1. Check PostgreSQL SchoolConfig first (server-only private key stripped by /api/school)
   try {
-    if (fs.existsSync(credsPath)) {
-      const fileData = fs.readFileSync(credsPath, "utf-8");
-      const parsedJson = JSON.parse(fileData);
-      if (parsedJson.client_email) email = parsedJson.client_email;
-      if (parsedJson.private_key) privateKeyRaw = parsedJson.private_key;
+    const row = await prisma.schoolConfig.findUnique({ where: { id: "singleton" } });
+    const creds = (row?.data as Record<string, any> | null)?.googleCredentials;
+    if (creds && typeof creds === "object") {
+      if (creds.client_email) email = String(creds.client_email);
+      if (creds.private_key) privateKeyRaw = String(creds.private_key);
     }
-  } catch (e) {}
+  } catch (e) {
+    console.warn("[GoogleAuth] Failed to read credentials from SchoolConfig:", (e as Error)?.message);
+  }
 
-  // 2. Support full JSON credential block if provided in env
+  // 2. Fallback to local saved credentials file if not in DB
+  if (!email || !privateKeyRaw) {
+    try {
+      if (fs.existsSync(credsPath)) {
+        const fileData = fs.readFileSync(credsPath, "utf-8");
+        const parsedJson = JSON.parse(fileData);
+        if (!email && parsedJson.client_email) email = parsedJson.client_email;
+        if (!privateKeyRaw && parsedJson.private_key) privateKeyRaw = parsedJson.private_key;
+      }
+    } catch (e) {}
+  }
+
+  // 3. Fallback to individual env vars
+  if (!email && process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL) {
+    email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+  }
+  if (!privateKeyRaw && process.env.GOOGLE_PRIVATE_KEY) {
+    privateKeyRaw = process.env.GOOGLE_PRIVATE_KEY;
+  }
+
+  // 4. Support full JSON credential block if provided in env
   if ((!email || !privateKeyRaw) && process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
     try {
       const parsedJson = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON);
-      if (parsedJson.client_email) email = parsedJson.client_email;
-      if (parsedJson.private_key) privateKeyRaw = parsedJson.private_key;
+      if (!email && parsedJson.client_email) email = parsedJson.client_email;
+      if (!privateKeyRaw && parsedJson.private_key) privateKeyRaw = parsedJson.private_key;
     } catch (e) {
       console.error("Failed to parse GOOGLE_SERVICE_ACCOUNT_JSON:", e);
     }
   }
+
+  return { email, privateKeyRaw };
+}
+
+// Authenticate with Google APIs using Service Account JSON credentials
+async function getGoogleAuth(scopes: string[]) {
+  const { email, privateKeyRaw } = await loadGoogleCredentials();
 
   if (!email || !privateKeyRaw) {
     throw new Error("Missing Google Service Account credentials. Please paste your Google Service Account JSON key below.");
@@ -264,7 +296,7 @@ async function fetchStudentsForSync() {
  * @param preloadedStudents Optional pre-fetched students (shared with Fee Register to avoid a duplicate full-ledger pull)
  */
 async function writeStudentDirectoryToSheet(spreadsheetId: string, preloadedStudents?: any[]) {
-  const auth = getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
+  const auth = await getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
   const sheets = google.sheets({ version: "v4", auth });
 
   // 1. Ensure "Student Directory" tab exists
@@ -375,7 +407,7 @@ async function writeStudentDirectoryToSheet(spreadsheetId: string, preloadedStud
  * @param spreadsheetId Google Spreadsheet ID (from URL)
  */
 async function writeStudentFeeRegisterToSheet(spreadsheetId: string, preloadedStudents?: any[]) {
-  const auth = getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
+  const auth = await getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
   const sheets = google.sheets({ version: "v4", auth });
 
   // 1. Ensure "Student Fee Register" tab exists
@@ -510,7 +542,7 @@ async function writeStudentsToSheet(spreadsheetId: string) {
  * @param spreadsheetId Google Spreadsheet ID
  */
 async function writeLedgerToSheet(spreadsheetId: string) {
-  const auth = getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
+  const auth = await getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
   const sheets = google.sheets({ version: "v4", auth });
 
   // 1. Ensure "Ledger Transactions" tab exists
@@ -616,7 +648,7 @@ async function writeLedgerToSheet(spreadsheetId: string) {
  * @param spreadsheetId Google Spreadsheet ID
  */
 async function writeMarksToSheet(spreadsheetId: string) {
-  const auth = getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
+  const auth = await getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
   const sheets = google.sheets({ version: "v4", auth });
 
   // 1. Ensure "Examination Marks" tab exists
@@ -759,7 +791,7 @@ async function writeMarksToSheet(spreadsheetId: string) {
  * @param spreadsheetId Google Spreadsheet ID
  */
 async function writeReceiptsToSheet(spreadsheetId: string) {
-  const auth = getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
+  const auth = await getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
   const sheets = google.sheets({ version: "v4", auth });
 
   // 1. Ensure "Fee Receipts Register" tab exists
@@ -1006,7 +1038,7 @@ export function triggerBackgroundSync(_type: "MARKS" | "BILLING" | "STUDENTS" | 
  * @param folderId Target Google Drive Folder ID
  */
 export async function backupDatabaseToDrive(folderId: string) {
-  const auth = getGoogleAuth(["https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/drive"]);
+  const auth = await getGoogleAuth(["https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/drive"]);
   const drive = google.drive({ version: "v3", auth });
 
   // 1. Pull data from all main models
@@ -1115,7 +1147,7 @@ export async function appendReceiptToSheet(receiptId: string) {
     });
     if (!r) return;
 
-    const auth = getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
+    const auth = await getGoogleAuth(["https://www.googleapis.com/auth/spreadsheets"]);
     const sheets = google.sheets({ version: "v4", auth });
 
     await ensureSheetTab(sheets, spreadsheetId, "Fee Receipts Register");

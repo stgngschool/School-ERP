@@ -1547,7 +1547,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || "School settings could not be saved.");
     clearApiCache("/api/school");
-    setSchoolInfo(prev => { const next = { ...prev, ...info, ...(Array.isArray(result.data?.examOpenedOrder) ? { examOpenedOrder: result.data.examOpenedOrder } : {}) }; setLocalCache("gng_cached_schoolInfo", next); return next; });
+    setSchoolInfo((prev) => {
+      const serverData = result.data && typeof result.data === "object" ? result.data : {};
+      const next = { ...prev, ...info, ...serverData };
+      setLocalCache("gng_cached_schoolInfo", next);
+      return next;
+    });
   };
 
   const markAttendance = async (studentId: string, date: string, status: AttendanceStatus) => {
