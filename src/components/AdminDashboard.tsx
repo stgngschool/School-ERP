@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useAuth } from "@/context/AuthContext";
 import { formatP } from "@/lib/currency";
@@ -167,6 +167,29 @@ export default function AdminDashboard() {
   // Receipt Modal State
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [activeReceipt, setActiveReceipt] = useState<any | null>(null);
+  const receiptLoadingRef = useRef(false);
+
+  const handleOpenReceiptModal = async (receipt: any) => {
+    if (receiptLoadingRef.current) return;
+    if (!Array.isArray(receipt.items)) {
+      receiptLoadingRef.current = true;
+      try {
+        const response = await fetch(`/api/billing?receiptId=${encodeURIComponent(receipt.id)}`, { cache: "no-store", credentials: "include" });
+        const data = await response.json();
+        const fullReceipt = data.receipts?.find((item: any) => item.id === receipt.id);
+        if (!response.ok || !fullReceipt) throw new Error("Receipt details could not be loaded.");
+        setActiveReceipt(fullReceipt);
+        setShowReceiptModal(true);
+      } catch {
+        showToast("error", "Receipt unavailable", "Please retry opening this receipt.");
+      } finally {
+        receiptLoadingRef.current = false;
+      }
+      return;
+    }
+    setActiveReceipt(receipt);
+    setShowReceiptModal(true);
+  };
 
   // Cross-tab selected student state
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
@@ -285,10 +308,7 @@ export default function AdminDashboard() {
             setSelectedStudentId(studentId);
             setActiveTab("students");
           }}
-          onOpenReceipt={(receipt) => {
-            setActiveReceipt(receipt);
-            setShowReceiptModal(true);
-          }}
+          onOpenReceipt={handleOpenReceiptModal}
           recordItemizedPayment={recordItemizedPayment}
           refreshBilling={refreshBilling}
         />
@@ -382,10 +402,7 @@ export default function AdminDashboard() {
           schoolInfo={schoolInfo}
           user={user}
           refreshBilling={refreshBilling}
-          onOpenReceipt={(receipt) => {
-            setActiveReceipt(receipt);
-            setShowReceiptModal(true);
-          }}
+          onOpenReceipt={handleOpenReceiptModal}
           privacyMode={privacyMode}
         />
       )}

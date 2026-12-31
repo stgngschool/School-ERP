@@ -1953,13 +1953,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ].filter(Boolean))
         ) as string[];
 
-        try {
-          if (affectedStudentIds.length) await refreshStudentBilling(affectedStudentIds);
-          else await refreshBilling(true, true);
-        } catch (err) {
+        // Run targeted billing refresh in the background so the receipt modal opens immediately
+        // after the server confirms the commit (saves 1-3+ seconds of perceived checkout latency).
+        const backgroundRefresh = affectedStudentIds.length
+          ? refreshStudentBilling(affectedStudentIds)
+          : refreshBilling(true, true);
+        backgroundRefresh.catch((err) => {
           console.error("Payment saved; billing refresh failed:", err);
           showToast("warning", "Payment Saved — Refresh Needed", "The payment was recorded. Fee details could not be refreshed. Reload them before collecting another payment; do not repeat this payment.", 10000);
-        }
+        });
         return { success: true, receipt: data.receipt };
       }
       return { success: false, error: data.error || "Payment checkout failed." };

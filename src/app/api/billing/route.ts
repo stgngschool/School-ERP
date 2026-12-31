@@ -786,9 +786,6 @@ export async function POST(request: Request) {
     }
     const creatorUserId = authUser.userId;
 
-    // Invalidate server cache on mutations
-    clearServerBillingCache();
-
     const body = await request.json();
     const { action, studentId, parentProfileId, items, paymentMethod, transactionRef, manualReceiptNo, title, amount, headName, upiId, upiMerchantName, upiAccountId } = body;
     const cleanManualReceiptNo = manualReceiptNo && typeof manualReceiptNo === "string" && manualReceiptNo.trim() ? manualReceiptNo.trim() : null;
@@ -1090,7 +1087,14 @@ export async function POST(request: Request) {
       });
 
       if (existingReceipt) {
-        const snapshot = existingReceipt.remarks ? JSON.parse(existingReceipt.remarks) : {};
+        let snapshot: Record<string, any> = {};
+        if (existingReceipt.remarks) {
+          try {
+            snapshot = JSON.parse(existingReceipt.remarks);
+          } catch {
+            snapshot = {};
+          }
+        }
         return NextResponse.json({
           success: true,
           receipt: {

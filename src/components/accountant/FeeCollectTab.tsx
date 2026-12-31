@@ -684,7 +684,7 @@ export default function FeeCollectTab({
           </div>
 
           {/* Search Input Container */}
-          <div className="relative max-w-lg mx-auto">
+          <div className="relative max-w-xl mx-auto">
             <div className="relative shadow-sm rounded-2xl border border-slate-200 bg-white p-1 focus-within:border-emerald-600 focus-within:ring-4 focus-within:ring-emerald-100/70 transition-all duration-200">
               <div className="flex items-center">
                 <Search className="h-5 w-5 text-emerald-600 ml-3 shrink-0" />
@@ -721,7 +721,7 @@ export default function FeeCollectTab({
 
           {/* Dynamic Inline Results List or Quick Info Grid */}
           {debouncedSearchQuery.trim().length > 0 ? (
-            <div className="max-w-lg mx-auto bg-white border border-slate-200/90 rounded-2xl shadow-sm divide-y divide-slate-100 text-left overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="max-w-xl mx-auto bg-white border border-slate-200/90 rounded-2xl shadow-sm divide-y divide-slate-100 text-left overflow-hidden animate-in fade-in zoom-in-95 duration-150">
               <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[10px] font-black uppercase text-slate-500 tracking-wider">
                 <span>Search Results</span>
                 <span>{suggestions.length} matches found</span>
@@ -741,9 +741,9 @@ export default function FeeCollectTab({
                           setSearchQuery(`${s.name} (${s.class}-${s.section})`);
                           setShowSuggestions(false);
                         }}
-                        className="w-full px-4 py-3 hover:bg-emerald-50/60 text-xs transition-all flex justify-between items-center cursor-pointer group cv-auto-row"
+                        className="w-full px-3.5 sm:px-4 py-3 hover:bg-emerald-50/60 text-xs text-left transition-all flex justify-between items-center gap-3 cursor-pointer group cv-auto-row"
                       >
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                           <div
                             className={`w-9 h-9 rounded-xl border flex items-center justify-center font-black text-xs shrink-0 transition-colors shadow-2xs ${
                               s.isRte
@@ -753,35 +753,42 @@ export default function FeeCollectTab({
                           >
                             {s.name.substring(0, 2).toUpperCase()}
                           </div>
-                          <div>
-                            <div className="font-bold text-slate-850 group-hover:text-emerald-700 transition-colors flex items-center gap-1.5 flex-wrap">
-                              <span className="font-black text-slate-900 uppercase text-xs">{s.name}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-slate-850 group-hover:text-emerald-700 transition-colors flex items-center gap-1.5 flex-wrap leading-snug">
+                              <span className="font-black text-slate-900 uppercase text-xs break-words">{s.name}</span>
                               {s.isRte && (
                                 <span className="text-[8px] font-black uppercase tracking-wider px-2 py-0.5 bg-purple-100 text-purple-700 rounded-md border border-purple-200 shrink-0">
                                   RTE Govt Quota
                                 </span>
                               )}
                             </div>
-                            <div className="text-[10px] font-semibold text-slate-400 mt-0.5 truncate">
-                              Class {s.class}-{s.section} &bull; Adm:{" "}
-                              <span className="text-slate-600 font-bold">{s.admissionNo}</span>
+                            <div className="text-[10px] font-semibold text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-snug">
+                              <span>Class {s.class}-{s.section}</span>
+                              <span aria-hidden="true">&bull;</span>
+                              <span>Adm: <span className="text-slate-600 font-bold">{s.admissionNo}</span></span>
                               {s.familyCode ? (
-                                <> &bull; Fam: <span className="text-slate-600 font-medium">{s.familyCode}</span></>
+                                <>
+                                  <span aria-hidden="true">&bull;</span>
+                                  <span>Fam: <span className="text-slate-600 font-medium">{s.familyCode}</span></span>
+                                </>
                               ) : null}
                               {s.parentName || s.fatherName ? (
-                                <> &bull; Parent: <span className="text-slate-600">{s.parentName || s.fatherName}</span></>
+                                <>
+                                  <span aria-hidden="true">&bull;</span>
+                                  <span className="break-words">Parent: <span className="text-slate-600">{s.parentName || s.fatherName}</span></span>
+                                </>
                               ) : null}
                             </div>
                           </div>
                         </div>
-                        <div className="text-right shrink-0">
+                        <div className="text-right shrink-0 self-center">
                           {s.isRte ? (
-                            <span className="text-[10px] font-extrabold px-3 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
+                            <span className="inline-block whitespace-nowrap text-[10px] font-extrabold px-2.5 sm:px-3 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
                               RTE (100% Free)
                             </span>
                           ) : (
                             <span
-                              className={`text-[10px] font-extrabold px-3 py-1 rounded-full ${
+                              className={`inline-block whitespace-nowrap text-[10px] font-extrabold px-2.5 sm:px-3 py-1 rounded-full ${
                                 studentDueSum > 0
                                   ? "bg-rose-50 text-rose-600 border border-rose-200"
                                   : "bg-emerald-50 text-emerald-600 border border-emerald-200"
