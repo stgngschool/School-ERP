@@ -34,8 +34,10 @@ import {
   Eye,
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
-import { getTodayIST } from "@/lib/dateUtils";
+import { getTodayIST, formatCanonicalDOBIso } from "@/lib/dateUtils";
 import { cleanPhoneNumber } from "@/lib/whatsapp";
+import { canonicalAdmissionClassName, isGhostClassName, sortClasses } from "@/lib/classUtils";
+import { Pencil } from "lucide-react";
 
 interface EnquiryItem {
   id: string;
@@ -75,6 +77,7 @@ export default function AdmissionLeadsDesk() {
   // --- Selected Application for Review / Approval Modal ---
   const [selectedAppForView, setSelectedAppForView] = useState<any | null>(null);
   const [selectedAppForApprove, setSelectedAppForApprove] = useState<any | null>(null);
+  const [approveClass, setApproveClass] = useState("");
   const [approveSection, setApproveSection] = useState("A");
   const [customAdmNo, setCustomAdmNo] = useState("");
   const [customRollNo, setCustomRollNo] = useState("");
@@ -84,6 +87,14 @@ export default function AdmissionLeadsDesk() {
   const [approvingLoading, setApprovingLoading] = useState(false);
   const [approvalSuccessMessage, setApprovalSuccessMessage] = useState<string | null>(null);
   const [approvalErrorMessage, setApprovalErrorMessage] = useState<string | null>(null);
+  const [approvalFeesWarning, setApprovalFeesWarning] = useState(false);
+
+  // --- Full Edit Application Modal State ---
+  const [editingApp, setEditingApp] = useState<any | null>(null);
+  const [editReturnTo, setEditReturnTo] = useState<"NONE" | "APPROVE" | "VIEW">("NONE");
+  const [editForm, setEditForm] = useState<Record<string, any>>({});
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState("");
 
   // --- Reject Modal State ---
   const [selectedAppForReject, setSelectedAppForReject] = useState<any | null>(null);
@@ -176,9 +187,108 @@ export default function AdmissionLeadsDesk() {
   const approvedCount = admissionApplications.filter((a) => a.status === "APPROVED").length;
   const rejectedCount = admissionApplications.filter((a) => a.status === "REJECTED").length;
 
+  // Distinct live ERP class names matching the school's actual format (e.g. "Nursery", "LKG", "1", "2"...)
+  const erpClassNames = React.useMemo(() => {
+    const names = Array.from(
+      new Set(
+        (classes || [])
+          .filter((c: any) => c?.name && !isGhostClassName(c.name))
+          .map((c: any) => String(c.name).trim())
+      )
+    );
+    return sortClasses(names);
+  }, [classes]);
+
+  const resolveErpClassName = (rawClass: string) => {
+    const canonical = canonicalAdmissionClassName(rawClass || "");
+    const match = erpClassNames.find(
+      (n) =>
+        n.toLowerCase() === String(rawClass || "").trim().toLowerCase() ||
+        canonicalAdmissionClassName(n).toLowerCase() === canonical.toLowerCase()
+    );
+    return match || canonical || rawClass;
+  };
+
+  const openEditModal = (app: any, returnTo: "NONE" | "APPROVE" | "VIEW" = "NONE") => {
+    setEditReturnTo(returnTo);
+    setEditingApp(app);
+    setEditError("");
+    setEditForm({
+      studentName: app.studentName || "",
+      classApplied: resolveErpClassName(app.classApplied || ""),
+      gender: app.gender || "MALE",
+      dob: formatCanonicalDOBIso(app.dob) || "",
+      aadhaar: app.aadhaar || "",
+      category: app.category || "GENERAL",
+      religion: app.religion || "",
+      motherTongue: app.motherTongue || "",
+      nationality: app.nationality || "Indian",
+      disability: app.disability || "",
+      bloodGroup: app.bloodGroup || "",
+      fatherName: app.fatherName || "",
+      fatherMobile: app.fatherMobile || "",
+      fatherOccupation: app.fatherOccupation || "",
+      fatherAadhaar: app.fatherAadhaar || "",
+      motherName: app.motherName || "",
+      motherMobile: app.motherMobile || "",
+      motherOccupation: app.motherOccupation || "",
+      motherAadhaar: app.motherAadhaar || "",
+      parentEmail: app.parentEmail || "",
+      address: app.address || "",
+      emergencyName: app.emergencyName || "",
+      emergencyPhone: app.emergencyPhone || "",
+      familyIncome: app.familyIncome || "",
+      prevSchoolName: app.prevSchoolName || "",
+      prevClassPassed: app.prevClassPassed || "",
+      tcNumber: app.tcNumber || "",
+      transportRequired: Boolean(app.transportRequired),
+      busStop: app.busStop || "",
+      isRte: Boolean(app.isRte),
+    });
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingApp) return;
+    setEditError("");
+
+    if (!editForm.studentName?.trim() || !editForm.classApplied?.trim() || !editForm.fatherName?.trim() || !editForm.address?.trim()) {
+      setEditError("Student Name, Class, Father Name, and Address are required.");
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/admissions/${editingApp.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editForm),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to save application changes.");
+      }
+      await refreshAdmissionApplications();
+      const updated = data.application;
+      if (editReturnTo === "APPROVE") {
+        setSelectedAppForApprove(updated);
+        setApproveClass(resolveErpClassName(updated.classApplied || ""));
+      } else if (editReturnTo === "VIEW") {
+        setSelectedAppForView(updated);
+      }
+      setEditingApp(null);
+      setEditReturnTo("NONE");
+    } catch (err: any) {
+      setEditError(err?.message || "Failed to update application.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   // Trigger Approval Modal
   const openApproveModal = (app: any) => {
     setSelectedAppForApprove(app);
+    setApproveClass(resolveErpClassName(app.classApplied || ""));
     setApproveSection(app.assignedSection || "A");
     setCustomAdmNo("");
     setCustomRollNo("");
@@ -187,6 +297,7 @@ export default function AdmissionLeadsDesk() {
     setStartingMonth("April");
     setApprovalSuccessMessage(null);
     setApprovalErrorMessage(null);
+    setApprovalFeesWarning(false);
   };
 
   // Confirm Approval & Direct Enrollment to Student Table
@@ -194,8 +305,10 @@ export default function AdmissionLeadsDesk() {
     if (!selectedAppForApprove) return;
     setApprovingLoading(true);
     setApprovalErrorMessage(null);
+    setApprovalFeesWarning(false);
 
     const result = await approveAdmissionApplication(selectedAppForApprove.id, {
+      assignedClass: approveClass || resolveErpClassName(selectedAppForApprove.classApplied || ""),
       assignedSection: approveSection || "A",
       customAdmissionNo: customAdmNo.trim() || undefined,
       customRollNo: customRollNo.trim() || undefined,
@@ -208,13 +321,16 @@ export default function AdmissionLeadsDesk() {
     setApprovingLoading(false);
 
     if (result.success) {
+      setApprovalFeesWarning(Boolean(result.feesPending));
       setApprovalSuccessMessage(
         result.message || `Student ${selectedAppForApprove.studentName} has been enrolled successfully!`
       );
-      setTimeout(() => {
-        setSelectedAppForApprove(null);
-        setApprovalSuccessMessage(null);
-      }, 2500);
+      if (!result.feesPending) {
+        setTimeout(() => {
+          setSelectedAppForApprove(null);
+          setApprovalSuccessMessage(null);
+        }, 2500);
+      }
     } else {
       setApprovalErrorMessage(result.error || "Failed to approve admission application.");
     }
@@ -704,7 +820,16 @@ export default function AdmissionLeadsDesk() {
                           </div>
                         )}
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-3">
+                          {app.status !== "APPROVED" && (
+                            <button
+                              onClick={() => openEditModal(app, "NONE")}
+                              className="text-xs font-bold text-slate-600 hover:text-indigo-700 flex items-center gap-1 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Edit</span>
+                            </button>
+                          )}
                           <button
                             onClick={() => setSelectedAppForView(app)}
                             className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1 cursor-pointer"
@@ -956,9 +1081,27 @@ export default function AdmissionLeadsDesk() {
             </p>
 
             {approvalSuccessMessage && (
-              <div className="mt-4 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2 animate-scale-in">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                <span>{approvalSuccessMessage}</span>
+              <div className="mt-4 space-y-2 animate-scale-in">
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <span>{approvalSuccessMessage}</span>
+                </div>
+                {approvalFeesWarning && (
+                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold flex items-center justify-between gap-2">
+                    <span>Student enrolled, but yearly fee bills could not be auto-generated. Please generate bills from Fee Structures / Billing.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAppForApprove(null);
+                        setApprovalSuccessMessage(null);
+                        setApprovalFeesWarning(false);
+                      }}
+                      className="px-3 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-black shrink-0 cursor-pointer"
+                    >
+                      OK
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -972,23 +1115,59 @@ export default function AdmissionLeadsDesk() {
             {!approvalSuccessMessage && (
               <div className="mt-6 space-y-4 text-xs">
                 {/* Applicant Summary Banner */}
-                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-bold block">Class Applied:</span>
-                    <strong className="text-indigo-700 font-black">{selectedAppForApprove.classApplied}</strong>
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 flex-1">
+                    <div>
+                      <span className="text-[10px] text-slate-400 font-bold block">Applied As:</span>
+                      <strong className="text-indigo-700 font-black">{selectedAppForApprove.classApplied}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 font-bold block">Father Name:</span>
+                      <strong className="text-slate-800">{selectedAppForApprove.fatherName}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 font-bold block">Primary Mobile:</span>
+                      <strong className="text-slate-800">{selectedAppForApprove.fatherMobile}</strong>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-bold block">Father Name:</span>
-                    <strong className="text-slate-800">{selectedAppForApprove.fatherName}</strong>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-bold block">Primary Mobile:</span>
-                    <strong className="text-slate-800">{selectedAppForApprove.fatherMobile}</strong>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(selectedAppForApprove, "APPROVE")}
+                    className="px-3 py-2 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-black flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Full Details</span>
+                  </button>
                 </div>
 
                 {/* Enrollment Form Inputs */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      ERP Class (Matches Existing Format) *
+                    </label>
+                    <select
+                      value={approveClass}
+                      onChange={(e) => setApproveClass(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-black text-slate-900 focus:bg-white focus:border-indigo-600 focus:outline-none cursor-pointer"
+                    >
+                      {erpClassNames.length > 0 ? (
+                        <>
+                          {!erpClassNames.includes(approveClass) && approveClass && (
+                            <option value={approveClass}>{approveClass} (New)</option>
+                          )}
+                          {erpClassNames.map((name) => (
+                            <option key={name} value={name}>
+                              Class {name}
+                            </option>
+                          ))}
+                        </>
+                      ) : (
+                        <option value={approveClass}>{approveClass}</option>
+                      )}
+                    </select>
+                  </div>
+
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Assigned Section *
@@ -1004,7 +1183,9 @@ export default function AdmissionLeadsDesk() {
                       <option value="D">Section D</option>
                     </select>
                   </div>
+                </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Admission Number (Leave blank to auto-generate)
@@ -1017,22 +1198,21 @@ export default function AdmissionLeadsDesk() {
                       className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 focus:outline-none"
                     />
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Roll Number (Leave blank to auto-calculate)
                     </label>
                     <input
                       type="text"
-                      placeholder={`e.g. ${selectedAppForApprove.classApplied}-${approveSection}-01`}
+                      placeholder={`e.g. ${approveClass || selectedAppForApprove.classApplied}-${approveSection}-01`}
                       value={customRollNo}
                       onChange={(e) => setCustomRollNo(e.target.value)}
                       className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 focus:outline-none"
                     />
                   </div>
+                </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Starting Fee Month
@@ -1408,16 +1588,25 @@ export default function AdmissionLeadsDesk() {
 
               <div className="flex items-center gap-2">
                 {selectedAppForView.status !== "APPROVED" && (
-                  <button
-                    onClick={() => {
-                      const app = selectedAppForView;
-                      setSelectedAppForView(null);
-                      openApproveModal(app);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-md"
-                  >
-                    Approve & Enrol
-                  </button>
+                  <>
+                    <button
+                      onClick={() => openEditModal(selectedAppForView, "VIEW")}
+                      className="px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit Details</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        const app = selectedAppForView;
+                        setSelectedAppForView(null);
+                        openApproveModal(app);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-md"
+                    >
+                      Approve & Enrol
+                    </button>
+                  </>
                 )}
                 <button
                   onClick={() => setSelectedAppForView(null)}
@@ -1427,6 +1616,350 @@ export default function AdmissionLeadsDesk() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── FULL EDIT APPLICATION MODAL ─── */}
+      {editingApp && (
+        <div className="fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+          <div className="bg-white rounded-3xl max-w-3xl w-full p-5 sm:p-7 shadow-2xl border border-slate-200 relative animate-scale-in max-h-[92vh] overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingApp(null);
+                setEditReturnTo("NONE");
+              }}
+              className="absolute top-4 right-4 p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="mb-4">
+              <span className="px-2.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-black uppercase tracking-wider">
+                Edit Application • {editingApp.applicationNo}
+              </span>
+              <h3 className="text-lg sm:text-xl font-black text-slate-900 mt-1">
+                Update Student & Parent Details
+              </h3>
+              <p className="text-xs text-slate-500 font-medium">
+                Changes saved here will be used directly when approving and enrolling the student.
+              </p>
+            </div>
+
+            {editError && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{editError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEdit} className="space-y-5 text-xs">
+              {/* Student Details */}
+              <div className="space-y-3">
+                <h4 className="text-[11px] font-black text-indigo-700 uppercase tracking-wider border-b border-indigo-100 pb-1">
+                  1. Student Information
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Student Full Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editForm.studentName || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, studentName: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Class (ERP Format) *</label>
+                    <select
+                      value={editForm.classApplied || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, classApplied: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none cursor-pointer"
+                    >
+                      {erpClassNames.length > 0 ? (
+                        <>
+                          {editForm.classApplied && !erpClassNames.includes(editForm.classApplied) && (
+                            <option value={editForm.classApplied}>{editForm.classApplied}</option>
+                          )}
+                          {erpClassNames.map((name) => (
+                            <option key={name} value={name}>
+                              Class {name}
+                            </option>
+                          ))}
+                        </>
+                      ) : (
+                        classesList.map((cls) => (
+                          <option key={cls} value={cls}>
+                            {cls}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Gender</label>
+                    <select
+                      value={editForm.gender || "MALE"}
+                      onChange={(e) => setEditForm((p) => ({ ...p, gender: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    >
+                      <option value="MALE">Male</option>
+                      <option value="FEMALE">Female</option>
+                      <option value="OTHER">Other</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Date of Birth</label>
+                    <input
+                      type="date"
+                      value={editForm.dob || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, dob: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Category</label>
+                    <select
+                      value={editForm.category || "GENERAL"}
+                      onChange={(e) => setEditForm((p) => ({ ...p, category: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    >
+                      <option value="GENERAL">GENERAL</option>
+                      <option value="OBC">OBC</option>
+                      <option value="SC">SC</option>
+                      <option value="ST">ST</option>
+                      <option value="EWS">EWS</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Religion</label>
+                    <input
+                      type="text"
+                      value={editForm.religion || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, religion: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Student Aadhaar</label>
+                    <input
+                      type="text"
+                      value={editForm.aadhaar || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, aadhaar: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Mother Tongue</label>
+                    <input
+                      type="text"
+                      value={editForm.motherTongue || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, motherTongue: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Disability (if any)</label>
+                    <input
+                      type="text"
+                      value={editForm.disability || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, disability: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Parent Details */}
+              <div className="space-y-3">
+                <h4 className="text-[11px] font-black text-indigo-700 uppercase tracking-wider border-b border-indigo-100 pb-1">
+                  2. Parent & Guardian Details
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Father Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editForm.fatherName || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, fatherName: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Father Mobile *</label>
+                    <input
+                      type="tel"
+                      required
+                      value={editForm.fatherMobile || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, fatherMobile: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Father Occupation</label>
+                    <input
+                      type="text"
+                      value={editForm.fatherOccupation || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, fatherOccupation: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Mother Name</label>
+                    <input
+                      type="text"
+                      value={editForm.motherName || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, motherName: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Mother Mobile</label>
+                    <input
+                      type="tel"
+                      value={editForm.motherMobile || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, motherMobile: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Parent Email</label>
+                    <input
+                      type="email"
+                      value={editForm.parentEmail || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, parentEmail: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Father Aadhaar</label>
+                    <input
+                      type="text"
+                      value={editForm.fatherAadhaar || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, fatherAadhaar: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Mother Aadhaar</label>
+                    <input
+                      type="text"
+                      value={editForm.motherAadhaar || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, motherAadhaar: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Family Income</label>
+                    <input
+                      type="text"
+                      value={editForm.familyIncome || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, familyIncome: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Address, Previous School & Facilities */}
+              <div className="space-y-3">
+                <h4 className="text-[11px] font-black text-indigo-700 uppercase tracking-wider border-b border-indigo-100 pb-1">
+                  3. Address, Previous School & Facilities
+                </h4>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">Full Residential Address *</label>
+                  <textarea
+                    rows={2}
+                    required
+                    value={editForm.address || ""}
+                    onChange={(e) => setEditForm((p) => ({ ...p, address: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none resize-none"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Previous School</label>
+                    <input
+                      type="text"
+                      value={editForm.prevSchoolName || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, prevSchoolName: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Previous Class Passed</label>
+                    <input
+                      type="text"
+                      value={editForm.prevClassPassed || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, prevClassPassed: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">TC Number</label>
+                    <input
+                      type="text"
+                      value={editForm.tcNumber || ""}
+                      onChange={(e) => setEditForm((p) => ({ ...p, tcNumber: e.target.value }))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:bg-white focus:border-indigo-600 outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-6 pt-1">
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editForm.transportRequired)}
+                      onChange={(e) => setEditForm((p) => ({ ...p, transportRequired: e.target.checked }))}
+                      className="w-4 h-4 accent-indigo-600 rounded"
+                    />
+                    <span>School Transport Required</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editForm.isRte)}
+                      onChange={(e) => setEditForm((p) => ({ ...p, isRte: e.target.checked }))}
+                      className="w-4 h-4 accent-indigo-600 rounded"
+                    />
+                    <span>RTE Quota Applicant</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingApp(null);
+                    setEditReturnTo("NONE");
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
+                >
+                  {savingEdit ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Saving Changes...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Save Changes</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

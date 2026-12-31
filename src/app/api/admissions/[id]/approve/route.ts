@@ -12,6 +12,7 @@ import { parseCanonicalDOB } from "@/lib/dateUtils";
 import { lockSessionWorkflow } from "@/lib/sessionWorkflow";
 import { clearServerStudentsCache } from "@/lib/cache/studentsCache";
 import { clearServerBillingCache } from "@/lib/cache/billingCache";
+import { canonicalAdmissionClassName, findMatchingClassRow } from "@/lib/classUtils";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,7 @@ export async function POST(
 
     const body = await request.json().catch(() => ({}));
     const {
+      assignedClass,
       assignedSection = "A",
       customAdmissionNo,
       customRollNo,
@@ -54,25 +56,36 @@ export async function POST(
       admissionDate,
     } = body;
 
-    const className = application.classApplied;
+    const requestedClassName = String(assignedClass || application.classApplied || "").trim();
     const section = (assignedSection || "A").trim().toUpperCase();
 
-    const { student, updatedApplication, academicYear } = await db.$transaction(async tx => {
+    const { student, updatedApplication, academicYear, resolvedClassName } = await db.$transaction(async tx => {
       await lockSessionWorkflow(tx);
       const fresh = await tx.admissionApplication.findUnique({ where: { id: application.id } });
       if (!fresh || fresh.status === "APPROVED" || fresh.enrolledStudentId) throw new Error("This application was already processed. Refresh before continuing.");
       const activeSession = await tx.academicSession.findFirst({ where: { isCurrent: true } });
       if (!activeSession) throw new Error("An active academic session is required before admission approval.");
-    // 1. Find or create Class with Section
-    let classObj = await tx.class.findFirst({
-      where: { name: className, section: section },
-    });
 
-    if (!classObj) {
-      classObj = await tx.class.create({
-        data: { name: className, section: section },
+      // 1. Smart match existing ERP Class row so online form labels ("Class 1", "L.K.G.", "Nursery / Playgroup")
+      // never create duplicate classes alongside "1", "LKG", "Nursery".
+      const activeClasses = await tx.class.findMany({
+        where: { status: "ACTIVE" },
+        select: { id: true, name: true, section: true },
       });
-    }
+      let classObj = findMatchingClassRow(activeClasses, requestedClassName, section) || null;
+      const canonicalName = canonicalAdmissionClassName(requestedClassName) || requestedClassName;
+
+      if (!classObj) {
+        const existingAny = await tx.class.findFirst({
+          where: { name: canonicalName, section: section },
+          select: { id: true, name: true, section: true },
+        });
+        classObj = existingAny || (await tx.class.create({
+          data: { name: canonicalName, section: section },
+          select: { id: true, name: true, section: true },
+        }));
+      }
+      const className = classObj.name;
 
     // 2. Match or Create Parent Profile
     let parent = null;
@@ -255,11 +268,11 @@ export async function POST(
     });
 
 
-      return { student, updatedApplication, academicYear: activeSession.name };
+      return { student, updatedApplication, academicYear: activeSession.name, resolvedClassName: className };
     }, { isolationLevel: "ReadCommitted", timeout: 30000 });
     let feesPending = false;
     try {
-      await generateYearlyCharges(student.id, className, authUser.userId, academicYear, startingFeeMonth || undefined);
+      await generateYearlyCharges(student.id, resolvedClassName, authUser.userId, academicYear, startingFeeMonth || undefined);
     } catch (error) { feesPending = true; console.warn("Admission saved; fee generation is pending:", error); }
     clearServerStudentsCache(); clearServerBillingCache();
 
@@ -274,7 +287,7 @@ export async function POST(
           newValues: JSON.stringify({
             applicationNo: application.applicationNo,
             studentName: student.name,
-            class: className,
+            class: resolvedClassName,
             section,
             admissionNumber: student.admissionNumber,
           }),
@@ -287,7 +300,7 @@ export async function POST(
     return NextResponse.json({
       success: true,
       feesPending,
-      message: `Admission successfully approved! Student ${student.name} has been enrolled in ${className}-${section}.`,
+      message: `Admission successfully approved! Student ${student.name} has been enrolled in ${resolvedClassName}-${section}.`,
       student: {
         id: student.id,
         name: student.name,

@@ -71,22 +71,19 @@ export async function POST(request: Request) {
     const updatedMedia = await request.json();
 
     // 1. Persist in database under SchoolConfig.data.websiteMedia (Postgres JSON merge)
-    try {
-      const payload = { websiteMedia: updatedMedia };
-      await db.$executeRawUnsafe(
-        `INSERT INTO "SchoolConfig" ("id", "data", "updatedAt")
-         VALUES ($1, $2::jsonb, NOW())
-         ON CONFLICT ("id") DO UPDATE SET
-           "data" = "SchoolConfig"."data" || EXCLUDED."data",
-           "updatedAt" = NOW()`,
-        SINGLETON_ID,
-        JSON.stringify(payload)
-      );
-    } catch (dbErr) {
-      console.error("Failed to persist websiteMedia to DB:", dbErr);
-    }
+    // Fail loudly if DB persistence fails so Admin never sees a false "Saved!" confirmation.
+    const payload = { websiteMedia: updatedMedia };
+    await db.$executeRawUnsafe(
+      `INSERT INTO "SchoolConfig" ("id", "data", "updatedAt")
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT ("id") DO UPDATE SET
+         "data" = "SchoolConfig"."data" || EXCLUDED."data",
+         "updatedAt" = NOW()`,
+      SINGLETON_ID,
+      JSON.stringify(payload)
+    );
 
-    // 2. Write to local websiteMedia.json if filesystem is writable
+    // 2. Best-effort sync to local websiteMedia.json (skipped on Vercel read-only FS)
     try {
       fs.writeFileSync(mediaConfigPath, JSON.stringify(updatedMedia, null, 2), "utf-8");
     } catch (fsErr) {

@@ -15,7 +15,7 @@ test('admission collision rolls back newly created parent, user and class', asyn
     $queryRaw: async () => [], $queryRawUnsafe: async () => [{ value: 1 }],
     admissionApplication: { findUnique: async () => application },
     academicSession: { findFirst: async () => ({ id: 'session', name: '2026-2027' }) },
-    class: { findFirst: async () => null, create: create('class', { id: 'class' }) },
+    class: { findMany: async () => [], findFirst: async () => null, create: create('class', { id: 'class', name: '9', section: 'A' }) },
     user: { findUnique: async () => null, create: create('user', { id: 'parent-user' }) },
     parentProfile: { findMany: async () => [], create: create('parent', { id: 'parent', user: { name: 'Parent' } }) },
     student: { findUnique: async () => ({ id: 'existing-student' }) },

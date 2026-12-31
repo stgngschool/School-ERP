@@ -79,38 +79,109 @@ export async function PATCH(
       classApplied,
       fatherName,
       fatherMobile,
+      fatherOccupation,
+      fatherAadhaar,
       motherName,
       motherMobile,
+      motherOccupation,
+      motherAadhaar,
+      parentEmail,
       address,
+      emergencyName,
+      emergencyPhone,
+      familyIncome,
       dob,
       gender,
       aadhaar,
       category,
       religion,
+      motherTongue,
+      nationality,
+      disability,
+      bloodGroup,
+      prevSchoolName,
+      prevClassPassed,
+      tcNumber,
       transportRequired,
       busStop,
       isRte,
     } = body;
+
+    const ALLOWED_STATUSES = new Set(["PENDING", "UNDER_REVIEW", "APPROVED", "REJECTED"]);
+    if (status !== undefined && !ALLOWED_STATUSES.has(status)) {
+      return NextResponse.json(
+        { error: "Invalid admission status." },
+        { status: 400 }
+      );
+    }
+
+    const existing = await db.admissionApplication.findUnique({
+      where: { id },
+      select: { id: true, status: true, enrolledStudentId: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Admission application not found." }, { status: 404 });
+    }
+    if (
+      existing.status === "APPROVED" &&
+      existing.enrolledStudentId &&
+      status !== undefined &&
+      status !== "APPROVED"
+    ) {
+      return NextResponse.json(
+        { error: "Approved and enrolled applications cannot be changed back to another status." },
+        { status: 400 }
+      );
+    }
+
+    const cleanPhone = (val: unknown) => {
+      const digits = String(val || "").replace(/\D/g, "");
+      return digits.length > 10 ? digits.slice(-10) : digits;
+    };
 
     const updateData: any = {};
     if (status !== undefined) updateData.status = status;
     if (rejectionReason !== undefined) updateData.rejectionReason = rejectionReason;
     if (adminRemarks !== undefined) updateData.adminRemarks = adminRemarks;
     if (assignedSection !== undefined) updateData.assignedSection = assignedSection;
-    if (studentName !== undefined) updateData.studentName = studentName.trim();
-    if (classApplied !== undefined) updateData.classApplied = classApplied.trim();
-    if (fatherName !== undefined) updateData.fatherName = fatherName.trim();
-    if (fatherMobile !== undefined) updateData.fatherMobile = fatherMobile.trim();
-    if (motherName !== undefined) updateData.motherName = motherName?.trim() || null;
-    if (motherMobile !== undefined) updateData.motherMobile = motherMobile?.trim() || null;
-    if (address !== undefined) updateData.address = address.trim();
+    if (studentName !== undefined) updateData.studentName = String(studentName).trim();
+    if (classApplied !== undefined) updateData.classApplied = String(classApplied).trim();
+    if (fatherName !== undefined) updateData.fatherName = String(fatherName).trim();
+    if (fatherMobile !== undefined) {
+      const cleaned = cleanPhone(fatherMobile);
+      if (cleaned.length !== 10) {
+        return NextResponse.json(
+          { error: "Please enter a valid 10-digit father mobile number." },
+          { status: 400 }
+        );
+      }
+      updateData.fatherMobile = cleaned;
+    }
+    if (fatherOccupation !== undefined) updateData.fatherOccupation = fatherOccupation ? String(fatherOccupation).trim() : null;
+    if (fatherAadhaar !== undefined) updateData.fatherAadhaar = fatherAadhaar ? String(fatherAadhaar).trim() : null;
+    if (motherName !== undefined) updateData.motherName = motherName ? String(motherName).trim() : null;
+    if (motherMobile !== undefined) updateData.motherMobile = motherMobile ? cleanPhone(motherMobile) || null : null;
+    if (motherOccupation !== undefined) updateData.motherOccupation = motherOccupation ? String(motherOccupation).trim() : null;
+    if (motherAadhaar !== undefined) updateData.motherAadhaar = motherAadhaar ? String(motherAadhaar).trim() : null;
+    if (parentEmail !== undefined) updateData.parentEmail = parentEmail ? String(parentEmail).trim().toLowerCase() : null;
+    if (address !== undefined) updateData.address = String(address).trim();
+    if (emergencyName !== undefined) updateData.emergencyName = emergencyName ? String(emergencyName).trim() : null;
+    if (emergencyPhone !== undefined) updateData.emergencyPhone = emergencyPhone ? cleanPhone(emergencyPhone) || null : null;
+    if (familyIncome !== undefined) updateData.familyIncome = familyIncome ? String(familyIncome).trim() : null;
     if (dob !== undefined) updateData.dob = parseCanonicalDOB(dob);
-    if (gender !== undefined) updateData.gender = gender;
-    if (aadhaar !== undefined) updateData.aadhaar = aadhaar?.trim() || null;
-    if (category !== undefined) updateData.category = category;
-    if (religion !== undefined) updateData.religion = religion;
+    if (gender !== undefined) updateData.gender = gender || null;
+    if (aadhaar !== undefined) updateData.aadhaar = aadhaar ? String(aadhaar).trim() : null;
+    if (category !== undefined) updateData.category = category || null;
+    if (religion !== undefined) updateData.religion = religion ? String(religion).trim() : null;
+    if (motherTongue !== undefined) updateData.motherTongue = motherTongue ? String(motherTongue).trim() : null;
+    if (nationality !== undefined) updateData.nationality = nationality ? String(nationality).trim() : null;
+    if (disability !== undefined) updateData.disability = disability ? String(disability).trim() : null;
+    if (bloodGroup !== undefined) updateData.bloodGroup = bloodGroup ? String(bloodGroup).trim() : null;
+    if (prevSchoolName !== undefined) updateData.prevSchoolName = prevSchoolName ? String(prevSchoolName).trim() : null;
+    if (prevClassPassed !== undefined) updateData.prevClassPassed = prevClassPassed ? String(prevClassPassed).trim() : null;
+    if (tcNumber !== undefined) updateData.tcNumber = tcNumber ? String(tcNumber).trim() : null;
     if (transportRequired !== undefined) updateData.transportRequired = Boolean(transportRequired);
-    if (busStop !== undefined) updateData.busStop = busStop;
+    if (busStop !== undefined) updateData.busStop = busStop ? String(busStop).trim() : null;
     if (isRte !== undefined) updateData.isRte = Boolean(isRte);
 
     updateData.reviewedById = authUser.userId;

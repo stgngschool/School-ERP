@@ -497,7 +497,7 @@ interface AuthContextType {
   refreshAdmissionApplications: () => Promise<void>;
   createAdmissionApplication: (data: any) => Promise<{ success: boolean; applicationNo?: string; error?: string }>;
   updateAdmissionApplication: (id: string, data: any) => Promise<boolean>;
-  approveAdmissionApplication: (id: string, approvalData?: any) => Promise<{ success: boolean; message?: string; student?: any; error?: string }>;
+  approveAdmissionApplication: (id: string, approvalData?: any) => Promise<{ success: boolean; message?: string; student?: any; feesPending?: boolean; error?: string }>;
   rejectAdmissionApplication: (id: string, reason: string) => Promise<boolean>;
   deleteAdmissionApplication: (id: string) => Promise<boolean>;
   refreshSchool: () => Promise<void>;
@@ -1853,7 +1853,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const approveAdmissionApplication = async (id: string, approvalData?: any): Promise<{ success: boolean; message?: string; student?: any; error?: string }> => {
+  const approveAdmissionApplication = async (id: string, approvalData?: any): Promise<{ success: boolean; message?: string; student?: any; feesPending?: boolean; error?: string }> => {
     try {
       const res = await fetch(`/api/admissions/${id}/approve`, {
         method: "POST",
@@ -1863,9 +1863,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const data = await res.json();
       if (res.ok && data.success) {
         await refreshAdmissionApplications();
-        await refreshStudents();
+        await refreshStudents(true);
         await refreshBilling();
-        return { success: true, message: data.message, student: data.student };
+        return { success: true, message: data.message, student: data.student, feesPending: Boolean(data.feesPending) };
       }
       return { success: false, error: data.error || "Failed to approve admission" };
     } catch (err: any) {

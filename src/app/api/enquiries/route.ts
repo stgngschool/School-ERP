@@ -1,6 +1,7 @@
 ﻿import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { getAuthUser } from "@/lib/auth";
+import { checkRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
 
 // GET: Fetch all admission enquiries (Admin & Accountant only)
 export async function GET(request: Request) {
@@ -40,6 +41,15 @@ export async function GET(request: Request) {
 // POST: Public submission of online admission enquiry from website
 export async function POST(request: Request) {
   try {
+    const ip = getTrustedClientIp(request);
+    const rate = await checkRateLimit(`enquiry:${ip}`, 30, 15 * 60);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many enquiries submitted. Please wait a few minutes and try again." },
+        { status: 429 }
+      );
+    }
+
     const { parentName, studentName, mobile, targetClass, message } = await request.json();
 
     if (!parentName || !studentName || !mobile || !targetClass) {

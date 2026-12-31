@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { getOptimizedImageUrl } from "@/lib/cloudinary";
 import {
   Monitor,
   FlaskConical,
@@ -14,7 +15,28 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
+interface ManagedFacility {
+  id: string;
+  title: string;
+  category: string;
+  imageUrl: string;
+  description: string;
+}
+
 export default function FacilitiesSection() {
+  const [managedFacilities, setManagedFacilities] = useState<ManagedFacility[]>([]);
+
+  useEffect(() => {
+    fetch(`/api/website-media?t=${Date.now()}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.facilities)) {
+          setManagedFacilities(data.facilities.filter((item: ManagedFacility) => Boolean(item?.imageUrl)));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const facilities = [
     {
       icon: Monitor,
@@ -90,6 +112,39 @@ export default function FacilitiesSection() {
             We focus on clean, secure, and practical amenities that directly benefit students' daily academic growth and physical well-being.
           </p>
         </div>
+
+        {/* Live Managed Campus & Facilities Photo Showcase */}
+        {managedFacilities.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
+            {managedFacilities.map((fac) => (
+              <div
+                key={fac.id}
+                className="bg-white rounded-3xl border border-slate-200/90 overflow-hidden shadow-xs hover:shadow-lg transition-all flex flex-col group"
+              >
+                <div className="relative aspect-16/10 bg-slate-100 overflow-hidden">
+                  <img
+                    src={getOptimizedImageUrl(fac.imageUrl, 800)}
+                    alt={fac.title}
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                  {fac.category && (
+                    <span className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-slate-900/80 backdrop-blur-md text-[10px] font-black text-white uppercase tracking-wider">
+                      {fac.category}
+                    </span>
+                  )}
+                </div>
+                <div className="p-5 flex-1">
+                  <h3 className="text-sm font-extrabold text-slate-900 mb-1.5 leading-snug">
+                    {fac.title}
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {fac.description}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* 8 Facilities Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">

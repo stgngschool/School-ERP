@@ -2,15 +2,17 @@ import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { getAuthUser } from "@/lib/auth";
 import { parseCanonicalDOB } from "@/lib/dateUtils";
+import { checkRateLimit, getTrustedClientIp } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 
 // Helper to generate sequential application numbers (e.g., ADM-2026-0001)
-async function getNextApplicationNumber(): Promise<string> {
+// Caller holds the advisory transaction lock so concurrent submits never collide.
+async function getNextApplicationNumber(tx: typeof db | Parameters<Parameters<typeof db.$transaction>[0]>[0]): Promise<string> {
   const currentYear = new Date().getFullYear();
   const prefix = `ADM-${currentYear}-`;
 
-  const lastApp = await db.admissionApplication.findFirst({
+  const lastApp = await tx.admissionApplication.findFirst({
     where: {
       applicationNo: {
         startsWith: prefix,
@@ -38,6 +40,11 @@ async function getNextApplicationNumber(): Promise<string> {
   return `${prefix}${String(nextSeq).padStart(4, "0")}`;
 }
 
+function normalizeMobile(raw: unknown): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
@@ -50,8 +57,8 @@ export async function GET(request: Request) {
 
     // Public Status Tracking Flow (SEC-16)
     if (trackingAppNo && trackingMobile) {
-      const cleanMobile = trackingMobile.trim().replace(/\D/g, "");
-      if (cleanMobile.length < 10) {
+      const cleanMobile = normalizeMobile(trackingMobile);
+      if (cleanMobile.length !== 10) {
         return NextResponse.json(
           { error: "Please provide your full 10-digit registered mobile number to track status." },
           { status: 400 }
@@ -62,8 +69,8 @@ export async function GET(request: Request) {
         where: {
           applicationNo: trackingAppNo.trim().toUpperCase(),
           OR: [
-            { fatherMobile: { equals: cleanMobile } },
-            { motherMobile: { equals: cleanMobile } },
+            { fatherMobile: { endsWith: cleanMobile } },
+            { motherMobile: { endsWith: cleanMobile } },
           ],
         },
         select: {
@@ -189,6 +196,15 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const ip = getTrustedClientIp(request);
+    const rate = await checkRateLimit(`admission:${ip}`, 20, 15 * 60);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many admission submissions. Please wait a few minutes and try again." },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
     const {
       studentName,
@@ -232,44 +248,57 @@ export async function POST(request: Request) {
       );
     }
 
-    const applicationNo = await getNextApplicationNumber();
+    const cleanFatherMobile = normalizeMobile(fatherMobile);
+    if (cleanFatherMobile.length !== 10) {
+      return NextResponse.json(
+        { error: "Please enter a valid 10-digit primary mobile number." },
+        { status: 400 }
+      );
+    }
+    const cleanMotherMobile = motherMobile ? normalizeMobile(motherMobile) : null;
 
-    const application = await db.admissionApplication.create({
-      data: {
-        applicationNo,
-        studentName: studentName.trim(),
-        classApplied: classApplied.trim(),
-        gender: gender || null,
-        dob: parseCanonicalDOB(dob),
-        aadhaar: aadhaar ? aadhaar.trim() : null,
-        category: category || "GENERAL",
-        religion: religion || null,
-        motherTongue: motherTongue || null,
-        nationality: nationality || "Indian",
-        disability: disability || null,
-        bloodGroup: bloodGroup || null,
-        photoUrl: photoUrl || null,
-        fatherName: fatherName.trim(),
-        fatherMobile: fatherMobile.trim(),
-        fatherOccupation: fatherOccupation || null,
-        fatherAadhaar: fatherAadhaar ? fatherAadhaar.trim() : null,
-        motherName: motherName ? motherName.trim() : null,
-        motherMobile: motherMobile ? motherMobile.trim() : null,
-        motherOccupation: motherOccupation || null,
-        motherAadhaar: motherAadhaar ? motherAadhaar.trim() : null,
-        parentEmail: parentEmail ? parentEmail.trim().toLowerCase() : null,
-        address: address.trim(),
-        emergencyName: emergencyName ? emergencyName.trim() : null,
-        emergencyPhone: emergencyPhone ? emergencyPhone.trim() : null,
-        familyIncome: familyIncome || null,
-        prevSchoolName: prevSchoolName ? prevSchoolName.trim() : null,
-        prevClassPassed: prevClassPassed ? prevClassPassed.trim() : null,
-        tcNumber: tcNumber ? tcNumber.trim() : null,
-        transportRequired: Boolean(transportRequired),
-        busStop: busStop || null,
-        isRte: Boolean(isRte),
-        status: "PENDING",
-      },
+    // Serialize application number generation so simultaneous submissions never collide.
+    const application = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('admission-application-no'))::text`;
+      const applicationNo = await getNextApplicationNumber(tx);
+
+      return tx.admissionApplication.create({
+        data: {
+          applicationNo,
+          studentName: studentName.trim(),
+          classApplied: classApplied.trim(),
+          gender: gender || null,
+          dob: parseCanonicalDOB(dob),
+          aadhaar: aadhaar ? aadhaar.trim() : null,
+          category: category || "GENERAL",
+          religion: religion || null,
+          motherTongue: motherTongue || null,
+          nationality: nationality || "Indian",
+          disability: disability || null,
+          bloodGroup: bloodGroup || null,
+          photoUrl: photoUrl || null,
+          fatherName: fatherName.trim(),
+          fatherMobile: cleanFatherMobile,
+          fatherOccupation: fatherOccupation || null,
+          fatherAadhaar: fatherAadhaar ? fatherAadhaar.trim() : null,
+          motherName: motherName ? motherName.trim() : null,
+          motherMobile: cleanMotherMobile || null,
+          motherOccupation: motherOccupation || null,
+          motherAadhaar: motherAadhaar ? motherAadhaar.trim() : null,
+          parentEmail: parentEmail ? parentEmail.trim().toLowerCase() : null,
+          address: address.trim(),
+          emergencyName: emergencyName ? emergencyName.trim() : null,
+          emergencyPhone: emergencyPhone ? emergencyPhone.trim() : null,
+          familyIncome: familyIncome || null,
+          prevSchoolName: prevSchoolName ? prevSchoolName.trim() : null,
+          prevClassPassed: prevClassPassed ? prevClassPassed.trim() : null,
+          tcNumber: tcNumber ? tcNumber.trim() : null,
+          transportRequired: Boolean(transportRequired),
+          busStop: busStop || null,
+          isRte: Boolean(isRte),
+          status: "PENDING",
+        },
+      });
     });
 
     return NextResponse.json({

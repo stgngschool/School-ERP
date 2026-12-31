@@ -28,12 +28,16 @@ import {
   Copy,
 } from "lucide-react";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
+import { useAuth } from "@/context/AuthContext";
+import { cleanPhoneNumber } from "@/lib/whatsapp";
 
 interface AdmissionSectionProps {
   onSuccessEnquiry?: (formData: any) => void;
 }
 
 export default function AdmissionSection({ onSuccessEnquiry }: AdmissionSectionProps) {
+  const { schoolInfo } = useAuth();
+  const waTarget = cleanPhoneNumber(schoolInfo?.whatsappNumber || schoolInfo?.phone || "9452824318") || "919452824318";
   const [activeTab, setActiveTab] = useState<"APPLY" | "TRACK" | "ENQUIRY">("APPLY");
   const [formStep, setFormStep] = useState<1 | 2 | 3 | 4>(1);
 
@@ -204,12 +208,33 @@ export default function AdmissionSection({ onSuccessEnquiry }: AdmissionSectionP
     }
   };
 
-  // Quick Enquiry Submit (WhatsApp)
-  const handleEnquirySubmit = (e: React.FormEvent) => {
+  // Quick Enquiry Submit (Save to ERP Leads + WhatsApp)
+  const handleEnquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!enquiryData.parentName || !enquiryData.studentName || !enquiryData.mobile) {
+    if (!enquiryData.parentName.trim() || !enquiryData.studentName.trim() || !enquiryData.mobile.trim()) {
       alert("Please fill in your name, student's name, and contact mobile number.");
       return;
+    }
+
+    const noteParts = [
+      enquiryData.locality.trim() ? `Locality: ${enquiryData.locality.trim()}` : "",
+      enquiryData.message.trim(),
+    ].filter(Boolean);
+
+    try {
+      await fetch("/api/enquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          parentName: enquiryData.parentName.trim(),
+          studentName: enquiryData.studentName.trim(),
+          mobile: enquiryData.mobile.trim(),
+          targetClass: enquiryData.targetClass,
+          message: noteParts.join(" | ") || undefined,
+        }),
+      });
+    } catch {
+      console.warn("Could not record enquiry lead into database offline");
     }
 
     const text = `*New Admission Enquiry — St. GNG School (Session 2026-27)*
@@ -220,7 +245,7 @@ export default function AdmissionSection({ onSuccessEnquiry }: AdmissionSectionP
 • *Address / Locality:* ${enquiryData.locality || "Varanasi"}
 • *Message:* ${enquiryData.message || "Interested in taking admission."}`;
 
-    const waUrl = `https://wa.me/919452824318?text=${encodeURIComponent(text)}`;
+    const waUrl = `https://wa.me/${waTarget}?text=${encodeURIComponent(text)}`;
     setEnquirySubmitted(true);
     if (onSuccessEnquiry) onSuccessEnquiry(enquiryData);
     window.open(waUrl, "_blank");

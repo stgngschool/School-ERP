@@ -160,3 +160,53 @@ export const sortClassObjects = <T extends { name: string; section?: string }>(l
   });
 };
 
+/**
+ * Converts website/admission form labels (e.g. "Class 1", "L.K.G.", "U.K.G.", "Nursery / Playgroup")
+ * into a canonical comparison key matching existing ERP Class rows (e.g. "1", "lkg", "ukg", "nursery").
+ */
+export function canonicalAdmissionClassName(rawClass: string): string {
+  const cleaned = normalizeClassName(rawClass);
+  const compact = cleaned.toLowerCase().replace(/\./g, "").replace(/\s+/g, " ").trim();
+  if (!compact) return "";
+  if (compact.includes("nursery")) return "Nursery";
+  if (compact.includes("play")) return "Play";
+  if (compact === "lkg" || compact.includes("lower kg")) return "LKG";
+  if (compact === "ukg" || compact.includes("upper kg")) return "UKG";
+  if (compact === "kg" || compact.includes("kindergarten")) return "KG";
+  const numMatch = compact.match(/^(\d+)$/);
+  if (numMatch) return numMatch[1];
+  return cleaned;
+}
+
+/**
+ * Finds an existing ERP Class row matching the requested admission class and section
+ * without creating duplicates like "Class 1-A" alongside "1-A" or "L.K.G.-A" alongside "LKG-A".
+ */
+export function findMatchingClassRow<T extends { name: string; section: string }>(
+  classes: T[],
+  rawClassName: string,
+  section: string
+): T | undefined {
+  const targetSection = normalizeSectionName(section).toLowerCase();
+  const targetCanonical = canonicalAdmissionClassName(rawClassName).toLowerCase();
+  const targetRaw = String(rawClassName || "").trim().toLowerCase();
+
+  // 1. Exact name + section match (case-insensitive)
+  const exact = classes.find(
+    (c) =>
+      c.name.trim().toLowerCase() === targetRaw &&
+      normalizeSectionName(c.section).toLowerCase() === targetSection
+  );
+  if (exact) return exact;
+
+  // 2. Canonical name + section match (handles "Class 1" <-> "1", "L.K.G." <-> "LKG", "Nursery / Playgroup" <-> "Nursery")
+  const canonicalMatch = classes.find(
+    (c) =>
+      canonicalAdmissionClassName(c.name).toLowerCase() === targetCanonical &&
+      normalizeSectionName(c.section).toLowerCase() === targetSection
+  );
+  if (canonicalMatch) return canonicalMatch;
+
+  return undefined;
+}
+

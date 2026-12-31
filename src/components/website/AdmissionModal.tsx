@@ -3,12 +3,17 @@
 import React, { useState } from "react";
 import { X, GraduationCap, CheckCircle2, Send, Phone, Clock } from "lucide-react";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
+import { useAuth } from "@/context/AuthContext";
+import { cleanPhoneNumber } from "@/lib/whatsapp";
 
 interface AdmissionModalProps {
   onClose: () => void;
 }
 
 export default function AdmissionModal({ onClose }: AdmissionModalProps) {
+  const { schoolInfo } = useAuth();
+  const displayPhone = schoolInfo?.whatsappNumber || schoolInfo?.phone || "9452824318";
+  const waTarget = cleanPhoneNumber(displayPhone) || "919452824318";
   const [modalForm, setModalForm] = useState({
     parentName: "",
     studentName: "",
@@ -63,7 +68,7 @@ export default function AdmissionModal({ onClose }: AdmissionModalProps) {
 • *Mobile Number:* ${modalForm.mobile}
 • *Note:* ${modalForm.message || "Interested in school admission."}`;
 
-    const waUrl = `https://wa.me/919452824318?text=${encodeURIComponent(text)}`;
+    const waUrl = `https://wa.me/${waTarget}?text=${encodeURIComponent(text)}`;
 
     setSubmittedModal(true);
     setTimeout(() => {
@@ -200,7 +205,7 @@ export default function AdmissionModal({ onClose }: AdmissionModalProps) {
         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 font-medium">
           <span className="flex items-center gap-1">
             <Phone className="w-3.5 h-3.5 text-emerald-500" />
-            9452824318
+            {displayPhone}
           </span>
           <span className="flex items-center gap-1">
             <Clock className="w-3.5 h-3.5 text-amber-500" />
