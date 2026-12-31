@@ -10,7 +10,7 @@ import {
   Users,
   ArrowRight,
   CheckCircle2,
-  LogIn,
+  FileText,
   BookOpen,
   MapPin,
   Laptop,
@@ -20,9 +20,10 @@ import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 
 interface HeroSectionProps {
   onOpenEnquiry: () => void;
+  onOpenAdmissionForm?: () => void;
 }
 
-export default function HeroSection({ onOpenEnquiry }: HeroSectionProps) {
+export default function HeroSection({ onOpenEnquiry, onOpenAdmissionForm }: HeroSectionProps) {
   const [heroImage, setHeroImage] = useState<string>(
     "https://res.cloudinary.com/ec4srd3k/image/upload/v1788449371/school_website/hmwpzxl2utdpplrtzbwe.jpg"
   );
@@ -131,17 +132,29 @@ export default function HeroSection({ onOpenEnquiry }: HeroSectionProps) {
 
             {/* ─── Call to Actions & Direct Parent Touchpoints ─── */}
             <div className="space-y-2.5 pt-1">
-              {/* Primary Big Admission Button */}
-              <button
-                onClick={onOpenEnquiry}
-                className="w-full sm:w-auto px-5 sm:px-6 py-3 sm:py-3.5 rounded-2xl bg-[#0f285a] hover:bg-[#091b3d] text-white font-black text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
-              >
-                <GraduationCap className="w-4 h-4 text-amber-400" />
-                <span>प्रवेश पूछताछ सत्र 2026-27 (Admission Enquiry)</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              {/* Primary Big Online Admission Form Button */}
+              {onOpenAdmissionForm ? (
+                <button
+                  type="button"
+                  onClick={onOpenAdmissionForm}
+                  className="w-full sm:w-auto px-5 sm:px-6 py-3 sm:py-3.5 rounded-2xl bg-[#0f285a] hover:bg-[#091b3d] text-white font-black text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
+                >
+                  <GraduationCap className="w-4 h-4 text-amber-400" />
+                  <span>ऑनलाइन प्रवेश फॉर्म (Online Admission Form)</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <Link
+                  href="/admissions"
+                  className="w-full sm:w-auto px-5 sm:px-6 py-3 sm:py-3.5 rounded-2xl bg-[#0f285a] hover:bg-[#091b3d] text-white font-black text-xs sm:text-sm shadow-md transition-all inline-flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
+                >
+                  <GraduationCap className="w-4 h-4 text-amber-400" />
+                  <span>ऑनलाइन प्रवेश फॉर्म (Online Admission Form)</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              )}
 
-              {/* Secondary Touch Actions: WhatsApp, Call, Portal Login (Wrap gracefully on high zoom) */}
+              {/* Secondary Touch Actions: WhatsApp, Call, Quick Enquiry */}
               <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2 sm:gap-2.5">
                 <a
                   href="https://wa.me/919452824318?text=%E0%A4%A8%E0%A4%AE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%87%20St.%20GNG%20School,%20%E0%A4%B9%E0%A4%AE%E0%A5%87%E0%A4%82%20%E0%A4%8F%E0%A4%A1%E0%A4%AE%E0%A4%BF%E0%A4%B6%E0%A4%A8%20%E0%A4%95%E0%A5%87%20%E0%A4%AC%E0%A4%BE%E0%A4%B0%E0%A5%87%20%E0%A4%AE%E0%A5%87%E0%A4%82%20%E0%A4%9C%E0%A4%BE%E0%A4%A8%E0%A4%95%E0%A4%BE%E0%A4%B0%E0%A5%80%20%E0%A4%9A%E0%A4%BE%E0%A4%B9%E0%A4%BF%E0%A4%8F%E0%A5%A4"
@@ -161,13 +174,14 @@ export default function HeroSection({ onOpenEnquiry }: HeroSectionProps) {
                   <span>सीधे कॉल करें</span>
                 </a>
 
-                <Link
-                  href="/login"
+                <button
+                  type="button"
+                  onClick={onOpenEnquiry}
                   className="w-full sm:w-auto px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-extrabold text-[11px] sm:text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap"
                 >
-                  <LogIn className="w-3.5 h-3.5 text-indigo-900" />
-                  <span>School Portal Login</span>
-                </Link>
+                  <FileText className="w-3.5 h-3.5 text-indigo-900" />
+                  <span>प्रवेश पूछताछ (Enquiry)</span>
+                </button>
               </div>
             </div>
 

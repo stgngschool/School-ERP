@@ -46,14 +46,55 @@ export default function Navbar({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = usePathname();
 
-  // Sliding Liquid Pill State & Refs
+  // Sliding Liquid Pill State & Refs (true leading/trailing-edge elastic rubber physics)
   const navContainerRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<(HTMLAnchorElement | null)[]>([]);
-  const [pillStyle, setPillStyle] = useState<{ left: number; width: number; opacity: number }>({
+  const pillInitializedRef = useRef(false);
+  const lastObservedWidthRef = useRef<number | null>(null);
+  const lastLeftRef = useRef<number>(0);
+  const hasTabSelect = Boolean(onTabSelect);
+  const [pillStyle, setPillStyle] = useState<{
+    left: number;
+    right: number;
+    opacity: number;
+    animate: boolean;
+    direction: "left" | "right";
+    distance: number;
+  }>({
     left: 0,
-    width: 0,
+    right: 0,
     opacity: 0,
+    animate: false,
+    direction: "right",
+    distance: 0,
   });
+
+  const getPillTransition = (direction: "left" | "right", distance: number, animate: boolean) => {
+    if (!animate) return "none";
+    const leadProp = direction === "right" ? "right" : "left";
+    const trailProp = direction === "right" ? "left" : "right";
+
+    // Distance-scaled elastic rubber physics so overshoot stays ~4-10px
+    // and long jumps (Home <-> Contact) glide smoothly without inverting or leaving the track.
+    let leadMs = 230;
+    let trailMs = 350;
+    let leadEase = "cubic-bezier(0.25, 1, 0.4, 1.3)";
+    let trailEase = "cubic-bezier(0.3, 1, 0.45, 1.2)";
+
+    if (distance > 360) {
+      leadMs = 350;
+      trailMs = 420;
+      leadEase = "cubic-bezier(0.22, 1, 0.36, 1.03)";
+      trailEase = "cubic-bezier(0.26, 1, 0.42, 1.02)";
+    } else if (distance > 160) {
+      leadMs = 290;
+      trailMs = 390;
+      leadEase = "cubic-bezier(0.22, 1, 0.38, 1.1)";
+      trailEase = "cubic-bezier(0.28, 1, 0.42, 1.07)";
+    }
+
+    return `${leadProp} ${leadMs}ms ${leadEase}, ${trailProp} ${trailMs}ms ${trailEase}, opacity 180ms ease`;
+  };
 
   const navLinks: { name: string; shortName?: string; href: string; key: ActiveTabKey }[] = [
     { name: "Home", href: "/", key: "HOME" },
@@ -66,40 +107,81 @@ export default function Navbar({
     { name: "Contact", href: "/contact", key: "CONTACT" },
   ];
 
-  // Update Liquid Sliding Pill Position
-  // Update Liquid Sliding Pill Position on mount, tab changes, window resize, and font loading
+  // Keep latest measurement function accessible to mount-only ResizeObserver / window resize
+  const updatePillRef = useRef<(forceSnap?: boolean) => void>(() => {});
+  updatePillRef.current = (forceSnap = false) => {
+    const activeIndex = navLinks.findIndex((link) => {
+      if (hasTabSelect) {
+        return activeTabKey === link.key;
+      }
+      return pathname === link.href;
+    });
+
+    const containerEl = navContainerRef.current;
+    const activeEl = activeIndex !== -1 ? itemRefs.current[activeIndex] : null;
+    if (!containerEl || !activeEl) return;
+
+    const containerRect = containerEl.getBoundingClientRect();
+    const activeRect = activeEl.getBoundingClientRect();
+    if (activeRect.width <= 0) return;
+
+    const left = activeRect.left - containerRect.left - containerEl.clientLeft;
+    const right = Math.max(0, containerEl.clientWidth - (left + activeRect.width));
+
+    const delta = left - lastLeftRef.current;
+    const shouldAnimate = pillInitializedRef.current && !forceSnap && Math.abs(delta) > 0.5;
+    const direction: "left" | "right" = delta >= 0 ? "right" : "left";
+    pillInitializedRef.current = true;
+    lastLeftRef.current = left;
+
+    setPillStyle({
+      left,
+      right,
+      opacity: 1,
+      animate: shouldAnimate,
+      direction,
+      distance: Math.abs(delta),
+    });
+  };
+
+  // Animate Liquid Sliding Pill on tab/route change
   useEffect(() => {
     setMounted(true);
+    updatePillRef.current(false);
+  }, [activeTabKey, pathname, hasTabSelect]);
 
-    const updatePill = () => {
-      const activeIndex = navLinks.findIndex((link) => {
-        if (onTabSelect) {
-          return activeTabKey === link.key;
+  // Snap only on genuine container resize or initial font load (never on tab click)
+  useEffect(() => {
+    const handleResize = () => updatePillRef.current(true);
+    window.addEventListener("resize", handleResize);
+
+    let resizeObserver: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined" && navContainerRef.current) {
+      resizeObserver = new ResizeObserver((entries) => {
+        const nextWidth = entries[0]?.contentRect?.width ?? 0;
+        if (lastObservedWidthRef.current === null) {
+          lastObservedWidthRef.current = nextWidth;
+          return;
         }
-        return pathname === link.href;
+        if (Math.abs(nextWidth - lastObservedWidthRef.current) > 1) {
+          lastObservedWidthRef.current = nextWidth;
+          updatePillRef.current(true);
+        }
       });
-
-      if (activeIndex !== -1 && itemRefs.current[activeIndex]) {
-        const activeEl = itemRefs.current[activeIndex];
-        if (activeEl) {
-          setPillStyle({
-            left: activeEl.offsetLeft,
-            width: activeEl.offsetWidth,
-            opacity: 1,
-          });
-        }
-      }
-    };
-
-    updatePill();
-    window.addEventListener("resize", updatePill);
-
-    if (typeof document !== "undefined" && (document as any).fonts) {
-      (document as any).fonts.ready.then(updatePill);
+      resizeObserver.observe(navContainerRef.current);
     }
 
-    return () => window.removeEventListener("resize", updatePill);
-  }, [activeTabKey, pathname, onTabSelect]);
+    if (typeof document !== "undefined" && (document as any).fonts && (document as any).fonts.status !== "loaded") {
+      (document as any).fonts.ready.then(() => {
+        updatePillRef.current(true);
+      });
+    }
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      resizeObserver?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -310,17 +392,19 @@ export default function Navbar({
               ref={navContainerRef}
               className="relative flex items-center p-1 rounded-2xl bg-slate-100/85 backdrop-blur-md border border-slate-200/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)]"
             >
-              {/* 🌊 Pure Transparent Liquid Glass Bubble Capsule */}
+              {/* 🌊 ColorOS-Style Elastic Rubber Pill (leading edge sprints, trailing edge snaps after) */}
               <div
-                className="absolute top-1 bottom-1 rounded-xl pointer-events-none transition-all duration-350 ease-[cubic-bezier(0.34,1.56,0.64,1)] will-change-[transform,width]"
+                className="absolute top-1 bottom-1 rounded-xl pointer-events-none"
                 style={{
-                  transform: `translateX(${pillStyle.left}px)`,
-                  width: `${pillStyle.width}px`,
+                  left: `${pillStyle.left}px`,
+                  right: `${pillStyle.right}px`,
                   opacity: pillStyle.opacity,
+                  transition: getPillTransition(pillStyle.direction, pillStyle.distance, pillStyle.animate),
+                  willChange: "left, right",
                   background:
                     "linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(243, 246, 255, 0.88) 100%)",
                   boxShadow:
-                    "inset 0 1.5px 1px 0 rgba(255, 255, 255, 1), 0 4px 14px -1px rgba(99, 102, 241, 0.16), 0 2px 4px -1px rgba(0, 0, 0, 0.04)",
+                    "inset 0 1.5px 1px 0 rgba(255, 255, 255, 1), 0 5px 16px -1px rgba(99, 102, 241, 0.2), 0 2px 4px -1px rgba(0, 0, 0, 0.05)",
                   border: "1px solid rgba(255, 255, 255, 0.95)",
                 }}
               >
@@ -338,9 +422,9 @@ export default function Navbar({
                     }}
                     href={link.href}
                     onClick={(e) => handleLinkClick(e, link)}
-                    className={`relative z-10 px-2 lg:px-2.5 xl:px-3 py-1.5 text-xs lg:text-[11px] xl:text-[13px] font-bold rounded-xl transition-colors duration-200 whitespace-nowrap cursor-pointer select-none ${
+                    className={`relative z-10 inline-flex items-center justify-center px-2.5 xl:px-3.5 py-1.5 text-xs lg:text-[11.5px] xl:text-[13px] font-bold rounded-xl transition-colors duration-200 whitespace-nowrap cursor-pointer select-none leading-none ${
                       active
-                        ? "text-indigo-600 font-black"
+                        ? "text-indigo-600"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >

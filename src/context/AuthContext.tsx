@@ -336,6 +336,7 @@ interface AuthContextType {
   leaveRequests: MockLeaveRequest[];
   notices: MockNotice[];
   admissionApplications: MockAdmissionApplication[];
+  pendingAdmissionsCount: number;
   ledgerEntries: MockLedgerEntry[];
   receipts: MockReceipt[];
   feeHeads: { name: string; frequency: string }[];
@@ -667,6 +668,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     getLocalCache("gng_cached_notices", [])
   );
   const [admissionApplications, setAdmissionApplications] = useState<MockAdmissionApplication[]>([]);
+  const [pendingAdmissionsCount, setPendingAdmissionsCount] = useState<number>(0);
   const [ledgerEntries, setLedgerEntries] = useState<MockLedgerEntry[]>(() =>
     getLocalCache("gng_cached_ledgerEntries", [])
   );
@@ -1022,11 +1024,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!user || !["ADMIN", "ACCOUNTANT"].includes(user.role)) return;
+    let cancelled = false;
+    void apiFetch("/api/admissions?countOnly=true", {}, 8000, true).then((data) => {
+      if (!cancelled && typeof data?.pendingCount === "number") {
+        setPendingAdmissionsCount(data.pendingCount);
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    if (!user || !["ADMIN", "ACCOUNTANT"].includes(user.role)) return;
     const detailedDashboard = activeTab === "dashboard";
     let cancelled = false;
     if (activeTab === "students") {
       void apiFetch("/api/admissions", {}, 10000, true).then(data => {
-        if (!cancelled && data?.applications) setAdmissionApplications(data.applications);
+        if (!cancelled && data?.applications) {
+          setAdmissionApplications(data.applications);
+          setPendingAdmissionsCount(
+            data.applications.filter((a: any) => a.status === "PENDING" || a.status === "UNDER_REVIEW").length
+          );
+        }
       });
     }
     if (detailedDashboard) {
@@ -1305,7 +1323,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshAdmissionApplications = async () => {
     clearApiCache("/api/admissions");
     const data = await apiFetch("/api/admissions");
-    if (data && data.applications) setAdmissionApplications(data.applications);
+    if (data && data.applications) {
+      setAdmissionApplications(data.applications);
+      setPendingAdmissionsCount(
+        data.applications.filter((a: any) => a.status === "PENDING" || a.status === "UNDER_REVIEW").length
+      );
+    }
   };
 
   const refreshSchool = useCallback(async () => {
@@ -2377,6 +2400,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         leaveRequests,
         notices,
         admissionApplications,
+        pendingAdmissionsCount,
         ledgerEntries,
         receipts,
         feeHeads,

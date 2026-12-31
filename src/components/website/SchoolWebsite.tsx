@@ -221,7 +221,10 @@ export default function SchoolWebsite({
         {/* 1. HOME VIEW */}
         {activeTab === "HOME" && (
           <div>
-            <HeroSection onOpenEnquiry={() => setEnquiryModalOpen(true)} />
+            <HeroSection
+              onOpenEnquiry={() => setEnquiryModalOpen(true)}
+              onOpenAdmissionForm={() => handleTabSwitch("ADMISSIONS")}
+            />
 
             {/* 4 Quick Explorer Pillars */}
             <section className="py-10 bg-slate-50 border-b border-slate-200/80">

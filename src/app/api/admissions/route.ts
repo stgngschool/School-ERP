@@ -117,6 +117,14 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Unauthorized access. Admin privileges required." }, { status: 401 });
     }
 
+    // Ultra-lightweight badge count endpoint (~25 bytes) for Admin & Accountant nav notification.
+    if (url.searchParams.get("countOnly") === "true") {
+      const pendingCount = await db.admissionApplication.count({
+        where: { status: { in: ["PENDING", "UNDER_REVIEW"] } },
+      });
+      return NextResponse.json({ success: true, pendingCount });
+    }
+
     const whereClause: any = {};
 
     if (statusFilter && statusFilter !== "ALL") {

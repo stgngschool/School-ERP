@@ -85,6 +85,7 @@ const getNavItems = (activeRole: string): NavItem[] => {
         { category: "Fee Transactions", name: "Fee Collection", shortName: "Collect", icon: CreditCard, tab: "collect" },
         { category: "Student Management", name: "Student Directory", shortName: "Students", icon: Users, tab: "students" },
         { category: "Student Management", name: "Family Management Hub", shortName: "Families", icon: Home, tab: "families" },
+        { category: "Student Management", name: "Admissions & Applications", shortName: "Admissions", icon: UserPlus, tab: "enquiries" },
         { category: "Academic Marks", name: "Class Marks Entry", shortName: "Marks", icon: GraduationCap, tab: "marks" },
         { category: "Fee Transactions", name: "Fee Defaulters & Dues", shortName: "Dues", icon: AlertTriangle, tab: "defaulters" },
         { category: "Academic Marks", name: "Print Marksheets", shortName: "Marksheets", icon: Printer, tab: "print_marksheets", desktopOnly: true },
@@ -144,6 +145,7 @@ const getMegaMenuData = (activeRole: string): MegaMenuCategory[] => {
           items: [
             { name: "Student Directory", tab: "students", mode: "directory" },
             { name: "Family Management Hub", tab: "families" },
+            { name: "Admissions & Applications", tab: "enquiries" },
             { name: "New Admission", tab: "students", mode: "single" },
             { name: "Bulk Import (CSV)", tab: "students", mode: "bulk" },
             { name: "Attendance Console", tab: "attendance" },
@@ -211,6 +213,7 @@ const getMegaMenuData = (activeRole: string): MegaMenuCategory[] => {
           items: [
             { name: "Student Directory", tab: "students", mode: "directory" },
             { name: "Family Management Hub", tab: "families" },
+            { name: "Admissions & Applications", tab: "enquiries" },
           ]
         },
         {
@@ -295,7 +298,8 @@ const getMegaMenuData = (activeRole: string): MegaMenuCategory[] => {
 };
 
 export default function AppLayout({ children }: AppLayoutProps) {
-  const { activeRole, activeTab, setActiveTab, switchRole, user, students, notices, schoolInfo, logout } = useAuth();
+  const { activeRole, activeTab, setActiveTab, switchRole, user, students, notices, schoolInfo, pendingAdmissionsCount, logout } = useAuth();
+  const formatBadgeCount = (count: number) => (count > 99 ? "99+" : String(count));
 
   // Mobile states
   const [showMoreSheet, setShowMoreSheet] = useState(false);
@@ -449,7 +453,15 @@ export default function AppLayout({ children }: AppLayoutProps) {
                   }`}
                 >
                   <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-indigo-600" : "text-slate-400"}`} />
-                  <span className="truncate">{item.name}</span>
+                  <span className="truncate flex-1 text-left">{item.name}</span>
+                  {item.tab === "enquiries" && pendingAdmissionsCount > 0 && (
+                    <span
+                      aria-label={`${pendingAdmissionsCount} pending admissions`}
+                      className="ml-auto inline-flex min-w-[20px] h-5 px-1.5 items-center justify-center rounded-full bg-rose-500 text-white text-[10px] font-black leading-none shadow-sm shrink-0"
+                    >
+                      {formatBadgeCount(pendingAdmissionsCount)}
+                    </span>
+                  )}
                 </button>
               </React.Fragment>
             );
@@ -559,7 +571,12 @@ export default function AppLayout({ children }: AppLayoutProps) {
                                 className="w-full text-left text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-50 py-2 px-2.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
                               >
                                 <span className="w-1.5 h-1.5 rounded-full bg-slate-300 block shrink-0" />
-                                <span>{item.name}</span>
+                                <span className="flex-1 truncate">{item.name}</span>
+                                {item.tab === "enquiries" && pendingAdmissionsCount > 0 && (
+                                  <span className="inline-flex min-w-[18px] h-[18px] px-1 items-center justify-center rounded-full bg-rose-500 text-white text-[9px] font-black leading-none shrink-0">
+                                    {formatBadgeCount(pendingAdmissionsCount)}
+                                  </span>
+                                )}
                               </button>
                             ))}
                           </div>
@@ -766,8 +783,13 @@ export default function AppLayout({ children }: AppLayoutProps) {
               aria-label={item.name}
               aria-current={isActive ? "page" : undefined}
             >
-              <div className="nav-icon-wrap">
+              <div className="nav-icon-wrap relative">
                 <Icon className="h-5 w-5" />
+                {item.tab === "enquiries" && pendingAdmissionsCount > 0 && (
+                  <span className="absolute -top-1.5 -right-2 inline-flex min-w-[16px] h-4 px-1 items-center justify-center rounded-full bg-rose-500 text-white text-[9px] font-black leading-none ring-2 ring-white">
+                    {formatBadgeCount(pendingAdmissionsCount)}
+                  </span>
+                )}
               </div>
               <span className="nav-label">{item.shortName}</span>
             </button>
@@ -781,8 +803,13 @@ export default function AppLayout({ children }: AppLayoutProps) {
             className={`bottom-nav-item ${moreNavItems.some(i => i.tab === activeTab) ? "active" : ""}`}
             aria-label="More options"
           >
-            <div className={`nav-icon-wrap ${moreNavItems.some(i => i.tab === activeTab) ? "bg-indigo-50 w-10" : ""}`}>
+            <div className={`nav-icon-wrap relative ${moreNavItems.some(i => i.tab === activeTab) ? "bg-indigo-50 w-10" : ""}`}>
               <MoreHorizontal className="h-5 w-5" />
+              {moreNavItems.some(i => i.tab === "enquiries") && pendingAdmissionsCount > 0 && (
+                <span className="absolute -top-1 -right-1 inline-flex min-w-[16px] h-4 px-1 items-center justify-center rounded-full bg-rose-500 text-white text-[9px] font-black leading-none ring-2 ring-white">
+                  {formatBadgeCount(pendingAdmissionsCount)}
+                </span>
+              )}
             </div>
             <span className="nav-label">More</span>
           </button>
@@ -818,7 +845,12 @@ export default function AppLayout({ children }: AppLayoutProps) {
                   }`}
                 >
                   <Icon className={`h-5 w-5 shrink-0 ${isActive ? "text-white" : "text-slate-400"}`} />
-                  <span className="text-sm">{item.name}</span>
+                  <span className="text-sm flex-1 text-left">{item.name}</span>
+                  {item.tab === "enquiries" && pendingAdmissionsCount > 0 && (
+                    <span className={`inline-flex min-w-[22px] h-5.5 px-1.5 items-center justify-center rounded-full text-[10px] font-black leading-none shrink-0 ${isActive ? "bg-white text-indigo-700" : "bg-rose-500 text-white"}`}>
+                      {formatBadgeCount(pendingAdmissionsCount)}
+                    </span>
+                  )}
                   {!isActive && <ChevronRight className="h-4 w-4 text-slate-300 ml-auto" />}
                 </button>
               </React.Fragment>

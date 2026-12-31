@@ -20,6 +20,7 @@ import DefaultersReportTab from "@/components/accountant/DefaultersReportTab";
 import FeeCollectTab from "@/components/shared/FeeCollectTab";
 import StudentDirectoryTab from "@/components/accountant/StudentDirectoryTab";
 import FamilyHubTab from "@/components/accountant/FamilyHubTab";
+import AdmissionLeadsDesk from "@/components/AdmissionLeadsDesk";
 
 // ── H-10 / L-09 / L-02: Stable module-level valid tabs list.
 // Excludes unrendered tabs (e.g. 'audit') to prevent blank screens for accountants.
@@ -28,6 +29,7 @@ const VALID_ACCOUNTANT_TABS = [
   "collect",
   "students",
   "families",
+  "enquiries",
   "attendance",
   "defaulters",
   "ledger",
@@ -193,6 +195,8 @@ export default function AccountantDashboard() {
         />
       ) : currentTab === "families" ? (
         <FamilyHubTab />
+      ) : currentTab === "enquiries" ? (
+        <AdmissionLeadsDesk />
       ) : (
         <div className="bg-transparent sm:bg-white sm:border border-slate-200/60 p-0 sm:p-8 sm:rounded-3xl sm:shadow-[0_8px_30px_rgb(0,0,0,0.015)]">
           {/* TAB: Collect Fee */}
